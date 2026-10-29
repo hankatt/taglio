@@ -9,6 +9,7 @@ import path from 'node:path'
 import { init, configuredPort, portFor, readPackage, detect } from '../lib/init.js'
 import { createServer, setStatus, unhandled, projectName, VERSION } from '../lib/server.js'
 import { watchApple, bundleId } from '../lib/apple.js'
+import { noteHook } from '../lib/hook.js'
 
 const root = process.cwd()
 const [command, ...args] = process.argv.slice(2)
@@ -28,11 +29,19 @@ function watch() {
   // A person at a terminal gets readable lines; Claude Code, reading the
   // output through a pipe, gets one line of JSON per note.
   const human = process.stdout.isTTY && !args.includes('--json')
-  const say = (summary) => {
+  const print = (summary) => {
     if (!human) return process.stdout.write(JSON.stringify(summary) + '\n')
     const place = summary.url || summary.screen
     const where = place ? ` on ${summary.platform ? `${summary.platform}, ` : ''}${place}` : ''
     process.stdout.write(`\n● ${summary.note || '(no note)'}${where}\n  ${summary.json}${summary.image ? `\n  ${summary.image}` : ''}\n`)
+  }
+  // The project's own command for each note, from .taglio/config.json's
+  // onNote (lib/hook.js).
+  const hook = noteHook(root)
+  if (hook) process.stderr.write(`taglio: running \`${hook.command}\` for each note.\n`)
+  const say = (summary) => {
+    print(summary)
+    hook?.(summary)
   }
 
   // An iOS app's notes come through its container, not the network.

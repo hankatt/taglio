@@ -89,6 +89,22 @@ npx taglio status <id> done "Heading is magenta now"
 npx taglio status <id> failed "Couldn't find that component"
 ```
 
+## Your own command for each note
+
+To send notes somewhere else, like a ticket tracker or a server of your team's, name a command as
+`onNote` in `.taglio/config.json`:
+
+```json
+{ "onNote": "node scripts/send-note.js" }
+```
+
+`taglio watch` runs it in the project's root for each note. It gets the note's id and the paths of
+its files in `TAGLIO_ID`, `TAGLIO_NOTE_JSON`, `TAGLIO_IMAGE` and `TAGLIO_SCREENSHOT`, never in the
+command itself, so nothing typed in a note can change what runs. To show its progress in the
+tray, the command runs `node "$TAGLIO_BIN" status <id> <state> [message]`. A note it leaves
+without a status is handed to it again the next time `taglio watch` starts. Its output goes to
+stderr, so the watch's own output stays one line of JSON per note.
+
 ## What a note holds
 
 `.taglio/<id>.json` has the note, the page's URL and title, the window's size and settings (color
