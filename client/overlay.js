@@ -1,10 +1,15 @@
 // The taglio overlay: a pencil in the page's bottom left corner. Press it, or
 // Alt+Shift+S, drag round what you mean (or click one element), type a note
-// and press Enter or Send. Esc cancels. It sends a PNG of the slice, the
-// note, the URL and the elements under the slice, with their text, classes
-// and key styles, to `taglio watch` in your terminal, which saves them and
-// hands them to Claude Code. The tray beside the pencil shows each note's
-// status: Sent, Processing, Done.
+// and press Enter or Send. Esc cancels. It sends the note to `taglio watch`
+// in your terminal, which saves it and hands it to Claude Code, with:
+//
+// - a PNG of the slice, and a JPEG of the whole window with the slice marked;
+// - the elements under the slice, with their text, classes, key styles and,
+//   in a development build of React, Vue or Svelte, the component and file;
+// - the URL, the window's size and settings (color scheme, language);
+// - errors and failed requests the page had before the slice.
+//
+// The tray beside the pencil shows each note's status: Sent, Processing, Done.
 //
 // A dot on the pencil shows whether a terminal is connected. Notes sent while
 // none is wait in the browser (IndexedDB, so a reload keeps them) and go as
@@ -52,9 +57,14 @@ function describe(el) {
 function details(el) {
   const s = getComputedStyle(el)
   const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').replace(/\s+/g, ' ').trim()
+  let found = null
+  try {
+    found = component(el)
+  } catch {}
   return {
     selector: describe(el),
     text: (own || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+    ...(found && { component: found }),
     style: {
       font: `${s.fontWeight} ${s.fontSize}/${s.lineHeight} ${s.fontFamily}`,
       color: s.color,
@@ -66,19 +76,192 @@ function details(el) {
   }
 }
 
+// The component that rendered an element, where a development build of the
+// framework records it: `names` has the component and up to three around
+// it, innermost first, and `file` the source file that has the element.
+// React 18 and older, Vue and Svelte also give the `line`. Null for plain
+// HTML and production builds.
+function component(el) {
+  const fiber = Object.keys(el).find((key) => key.startsWith('__reactFiber$') || key.startsWith('__reactInternalInstance$'))
+  if (fiber) return reactComponent(el[fiber])
+  for (let node = el; node; node = node.parentElement) {
+    if (node.__vueParentComponent) return vueComponent(node.__vueParentComponent, (i) => i.type, (i) => i.parent)
+    if (node.__vue__) return vueComponent(node.__vue__, (vm) => vm.$options, (vm) => vm.$parent)
+    if (node.__svelte_meta && node.__svelte_meta.loc) {
+      const { file, line } = node.__svelte_meta.loc
+      return { names: [file.split('/').pop().replace(/\.svelte$/, '')], file, line }
+    }
+  }
+  return null
+}
+
+const typeName = (type) => (type && (type.displayName || type.name || typeName(type.render) || typeName(type.type))) || null
+
+function reactComponent(fiber) {
+  const names = []
+  let source = null
+  for (let f = fiber; f && names.length < 4; f = f.return) {
+    if (!source) source = reactSource(f)
+    const name = f.type && typeof f.type !== 'string' ? typeName(f.type) : null
+    if (name && names[names.length - 1] !== name) names.push(name)
+  }
+  return names.length || source ? { names, ...source } : null
+}
+
+// React 18 and older keep the JSX's file and line on each element. React 19
+// keeps the stack where the JSX ran instead, whose first frame outside the
+// libraries names the file, though not reliably the line, since the dev
+// server may have rewritten the code.
+function reactSource(fiber) {
+  const old = fiber._debugSource
+  if (old && old.fileName) return { file: old.fileName, line: old.lineNumber }
+  const stack = fiber._debugStack && fiber._debugStack.stack
+  if (typeof stack !== 'string') return null
+  for (const line of stack.split('\n')) {
+    const match = /((?:https?|webpack-internal):\/\/[^\s()]+?):\d+:\d+\)?$/.exec(line.trim())
+    if (!match) continue
+    const file = sourceFile(match[1])
+    if (file) return { file }
+  }
+  return null
+}
+
+// A file the dev server serves as it is in the project, like Vite's
+// /src/App.jsx or webpack's ./app/page.tsx, rather than a bundle.
+function sourceFile(address) {
+  if (address.startsWith('webpack-internal:')) {
+    const at = address.indexOf('/./')
+    return at === -1 || address.includes('node_modules') ? null : address.slice(at + 3)
+  }
+  let file
+  try {
+    file = decodeURIComponent(new URL(address).pathname)
+  } catch {
+    return null
+  }
+  if (/\/(node_modules|@vite|@react-refresh|_next|static|assets)\//.test(file) || !/\.(jsx?|tsx?|mjs|vue|svelte)$/.test(file)) return null
+  return file.slice(1)
+}
+
+function vueComponent(start, options, parent) {
+  const names = []
+  let file = null
+  for (let item = start; item && names.length < 4; item = parent(item)) {
+    const o = options(item) || {}
+    const name = o.name || o.__name || (o.__file && o.__file.split('/').pop().replace(/\.vue$/, ''))
+    if (name && names[names.length - 1] !== name) names.push(name)
+    if (!file && o.__file) file = o.__file
+  }
+  return names.length || file ? { names, ...(file && { file }) } : null
+}
+
+// The window's settings that change how a page looks.
+function environment() {
+  const media = (query) => window.matchMedia(query).matches
+  return {
+    colorScheme: media('(prefers-color-scheme: dark)') ? 'dark' : 'light',
+    reducedMotion: media('(prefers-reduced-motion: reduce)'),
+    language: navigator.language,
+    pixelRatio: window.devicePixelRatio || 1,
+    browser: navigator.userAgent
+  }
+}
+
+// An address without its query or hash, which may hold tokens, and without
+// the origin when it's the page's own.
+function shortUrl(address) {
+  try {
+    const url = new URL(address, window.location.href)
+    return (url.origin === window.location.origin ? '' : url.origin) + url.pathname
+  } catch {
+    return String(address).split(/[?#]/)[0]
+  }
+}
+
+const clip = (text, length = 300) => {
+  const value = String(text == null ? '' : text)
+  return value.length > length ? `${value.slice(0, length)}…` : value
+}
+
+// Errors and failed requests the page had before a slice, which often explain
+// what's on screen. Errors count from when the overlay starts. Requests come
+// from the browser's own timing records, which reach back to the page's load
+// without wrapping fetch, so the page's code and its network log stay as they
+// are. Only browsers that record response statuses (Chrome, Edge, Firefox)
+// report failed ones; a request to another site that doesn't allow it shows
+// no status and is left out. The last 20 of each are kept.
+const errors = []
+const failures = []
+const keep = (list, entry) => {
+  list.push(entry)
+  if (list.length > 20) list.shift()
+}
+
+function listen() {
+  window.addEventListener('error', (event) => {
+    const target = event.target
+    if (target && target !== window && target.closest?.('[data-taglio]')) return
+    if (target && target !== window && (target.src || target.href)) {
+      keep(errors, { at: Date.now(), kind: 'resource', message: `Couldn't load ${target.tagName.toLowerCase()} ${shortUrl(target.src || target.href)}` })
+      return
+    }
+    keep(errors, {
+      at: Date.now(),
+      kind: 'error',
+      message: clip(event.message || event.error),
+      ...(event.filename && { source: `${shortUrl(event.filename)}:${event.lineno}:${event.colno}` }),
+      ...(event.error && event.error.stack && { stack: clip(event.error.stack, 800) })
+    })
+  }, true)
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event.reason
+    keep(errors, {
+      at: Date.now(),
+      kind: 'rejection',
+      message: clip(reason && reason.message ? `${reason.name || 'Error'}: ${reason.message}` : reason),
+      ...(reason && reason.stack && { stack: clip(reason.stack, 800) })
+    })
+  })
+  if (typeof PerformanceObserver === 'undefined') return
+  try {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (!(entry.responseStatus >= 400) || entry.name.startsWith(SERVER)) continue
+        keep(failures, { at: performance.timeOrigin + entry.startTime, url: shortUrl(entry.name), status: entry.responseStatus, type: entry.initiatorType })
+      }
+    }).observe({ type: 'resource', buffered: true })
+  } catch {}
+}
+
+// The kept errors and failures, each with how many seconds before `now` it
+// happened.
+const before = (list, now) => list.map(({ at, ...rest }) => ({ ...rest, secondsBefore: Math.max(0, Math.round((now - at) / 1000)) }))
+
 // The elements under the slice: the topmost one at each point of a grid
-// across it, without repeats.
+// across it, then the controls, images and elements with their own text that
+// lie wholly inside it, smallest first, which a grid can miss. No repeats.
 function nodesIn(rect) {
   const found = []
+  const add = (el) => {
+    if (el && el !== document.documentElement && el !== document.body && !el.closest('[data-taglio]') && !found.includes(el)) found.push(el)
+  }
   const steps = 6
   for (let i = 0; i <= steps; i++) {
     for (let j = 0; j <= steps; j++) {
       const x = rect.x + (rect.width * i) / steps
       const y = rect.y + (rect.height * j) / steps
-      const el = document.elementFromPoint(Math.min(x, window.innerWidth - 1), Math.min(y, window.innerHeight - 1))
-      if (el && !el.closest('[data-taglio]') && !found.includes(el)) found.push(el)
+      add(document.elementFromPoint(Math.min(x, window.innerWidth - 1), Math.min(y, window.innerHeight - 1)))
     }
   }
+  const inside = []
+  for (const el of container(rect).querySelectorAll('*')) {
+    const r = el.getBoundingClientRect()
+    if (!r.width || !r.height || r.left < rect.x - 1 || r.top < rect.y - 1 || r.right > rect.x + rect.width + 1 || r.bottom > rect.y + rect.height + 1) continue
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())
+    if (own || el.matches('a, button, input, select, textarea, img, svg, video, [role]')) inside.push({ el, area: r.width * r.height })
+    if (inside.length > 400) break
+  }
+  inside.sort((a, b) => a.area - b.area).forEach(({ el }) => add(el))
   return found
 }
 
@@ -125,16 +308,83 @@ function markOutside(host, rect) {
   return marked
 }
 
-// Renders the element that holds the slice and crops it to the slice. Each
-// step is logged with its time into `log`, which goes with the note, so a
-// slow or failed capture shows where it stalled. Any image, video or font it
-// loads gets 4 seconds, so one stuck asset is skipped rather than holding up
-// the rest.
-async function capture(rect, log) {
+// The copy of the page is drawn scrolled to the top and moved up by the
+// scroll, so a fixed or sticky element would land where it sits unscrolled.
+// This marks each one in the window with where it is on screen, for the copy
+// to put it there: a fixed element by its position in the page, a sticky one
+// by how far it has moved from its place in the flow, which is measured by
+// unsticking it for a moment. Returns the marked elements, to unmark.
+const PIN = 'data-taglio-pin'
+function markPinned() {
+  const marked = []
+  for (const el of document.body.querySelectorAll('*')) {
+    if (el.closest('[data-taglio]')) continue
+    const position = getComputedStyle(el).position
+    if (position !== 'fixed' && position !== 'sticky') continue
+    const r = el.getBoundingClientRect()
+    if (!r.width || !r.height || r.bottom < 0 || r.top > window.innerHeight) continue
+    if (position === 'fixed') {
+      el.setAttribute(PIN, `fixed,${r.left + window.scrollX},${r.top + window.scrollY},${r.width},${r.height}`)
+    } else {
+      const inline = el.style.getPropertyValue('position')
+      const priority = el.style.getPropertyPriority('position')
+      el.style.setProperty('position', 'static', 'important')
+      const flow = el.getBoundingClientRect()
+      el.style.setProperty('position', inline, priority)
+      if (!inline) el.style.removeProperty('position')
+      el.setAttribute(PIN, `sticky,${r.left - flow.left},${r.top - flow.top}`)
+    }
+    marked.push(el)
+    if (marked.length > 50) break
+  }
+  return marked
+}
+
+function pin(clone) {
+  const [kind, ...numbers] = clone.getAttribute(PIN).split(',')
+  const [x, y, width, height] = numbers.map(Number)
+  const set = (name, value) => clone.style.setProperty(name, value, 'important')
+  if (kind === 'fixed') {
+    // Still fixed: in the copy, the moved root is what it's fixed to.
+    set('position', 'fixed')
+    set('left', `${x}px`)
+    set('top', `${y}px`)
+    set('right', 'auto')
+    set('bottom', 'auto')
+    set('width', `${width}px`)
+    set('height', `${height}px`)
+    set('margin', '0')
+    set('transform', 'none')
+    set('box-sizing', 'border-box')
+  } else {
+    set('position', 'relative')
+    set('left', `${x}px`)
+    set('top', `${y}px`)
+    set('right', 'auto')
+    set('bottom', 'auto')
+  }
+  clone.removeAttribute(PIN)
+}
+
+// The color behind the page, for a picture of the whole window: the body's
+// or the root's background, or white, which browsers show when neither has
+// one.
+function pageBackground() {
+  for (const el of [document.body, document.documentElement]) {
+    const color = getComputedStyle(el).backgroundColor
+    if (color && color !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(color)) return color
+  }
+  return '#fff'
+}
+
+// Draws the element that holds `rect` (or `host`) and crops it to `rect`,
+// as a canvas. Each step is logged with its time into `log`, which goes with
+// the note, so a slow or failed capture shows where it stalled. Any image,
+// video or font it loads gets 4 seconds, so one stuck asset is skipped rather
+// than holding up the rest.
+async function draw(rect, log, { host = container(rect), scale = Math.min(2, window.devicePixelRatio || 1), label = '' } = {}) {
   const t0 = performance.now()
-  const mark = (step) => log.push(`${Math.round(performance.now() - t0)}ms ${step}`)
-  const scale = Math.min(2, window.devicePixelRatio || 1)
-  const host = container(rect)
+  const mark = (step) => log.push(`${label}${Math.round(performance.now() - t0)}ms ${step}`)
   const box = host.getBoundingClientRect()
   const whole = host === document.documentElement
   mark(`host ${describe(host) || host.tagName.toLowerCase()} ${Math.round(box.width)}x${Math.round(box.height)}`)
@@ -145,6 +395,8 @@ async function capture(rect, log) {
   // what's below them move up into the slice.)
   const skipped = markOutside(host, rect)
   mark(`skipped ${skipped.length} elements outside the slice`)
+  const pinned = whole ? markPinned() : []
+  if (pinned.length) mark(`pinned ${pinned.length} fixed or sticky elements`)
   let lastProgress = 0
   let shot
   try {
@@ -160,6 +412,7 @@ async function capture(rect, log) {
       ...(whole && {
         width: window.innerWidth,
         height: window.innerHeight,
+        backgroundColor: pageBackground(),
         style: { transform: `translate(${-window.scrollX}px, ${-window.scrollY}px)` }
       }),
       filter: (node) => {
@@ -167,6 +420,7 @@ async function capture(rect, log) {
         return !(node.parentElement && node.parentElement.hasAttribute(SKIP))
       },
       onCloneEachNode: (clone) => {
+        if (clone.nodeType === 1 && clone.hasAttribute(PIN)) pin(clone)
         if (clone.nodeType !== 1 || !clone.hasAttribute(SKIP)) return
         const [width, height, inline] = clone.getAttribute(SKIP).split(',')
         clone.style.setProperty('visibility', 'hidden', 'important')
@@ -179,19 +433,41 @@ async function capture(rect, log) {
     })
   } finally {
     for (const el of skipped) el.removeAttribute(SKIP)
+    for (const el of pinned) el.removeAttribute(PIN)
   }
   mark('rendered')
+  // The load event rather than decode(), which never settles in a tab
+  // that isn't showing.
   const image = new Image()
-  image.src = shot
-  await image.decode()
+  await new Promise((resolve, reject) => {
+    image.onload = resolve
+    image.onerror = () => reject(new Error("couldn't read the rendered picture"))
+    image.src = shot
+  })
   const left = whole ? rect.x : rect.x - box.left
   const top = whole ? rect.y : rect.y - box.top
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(rect.width * scale)
   canvas.height = Math.round(rect.height * scale)
   canvas.getContext('2d').drawImage(image, left * scale, top * scale, rect.width * scale, rect.height * scale, 0, 0, canvas.width, canvas.height)
-  return canvas.toDataURL('image/png')
+  return canvas
 }
+
+// The whole window at its own size in CSS pixels, with the slice outlined,
+// so the note shows where on the page the slice is.
+async function renderScreen(slice, log) {
+  const view = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }
+  const canvas = await draw(view, log, { host: document.documentElement, scale: 1, label: 'screen ' })
+  const context = canvas.getContext('2d')
+  context.strokeStyle = MAGENTA
+  context.lineWidth = 3
+  context.strokeRect(slice.x - 1.5, slice.y - 1.5, slice.width + 3, slice.height + 3)
+  return canvas.toDataURL('image/jpeg', 0.8)
+}
+
+// Gives `work` `seconds` to finish, or rejects.
+const within = (work, seconds) =>
+  Promise.race([work, new Promise((resolve, reject) => setTimeout(() => reject(new Error(`timed out after ${seconds}s`)), seconds * 1000))])
 
 // Notes waiting for a terminal, kept whole (picture included) in IndexedDB,
 // which holds far more than localStorage and survives a reload.
@@ -494,30 +770,40 @@ function start() {
       // Wait a moment so the overlay is gone before the page is read. A timer
       // rather than animation frames, which a background tab pauses.
       await new Promise((resolve) => setTimeout(resolve, 60))
+      const now = Date.now()
       const elements = nodesIn(slice).slice(0, 16).map(details)
+      const captureLog = []
+      // The slice gets 20 seconds and the whole window 10 more. If either
+      // fails or takes longer, the note still goes, with the reason.
       let png = null
       let captureError = null
-      const captureLog = []
-      // The screenshot gets 20 seconds. If it fails or takes longer, the note
-      // still goes, with the elements and the reason, but without the picture.
       try {
-        png = await Promise.race([
-          capture(slice, captureLog),
-          new Promise((resolve, reject) => setTimeout(() => reject(new Error('timed out after 20s')), 20000))
-        ])
+        png = (await within(draw(slice, captureLog), 20)).toDataURL('image/png')
       } catch (error) {
         captureError = String((error && error.message) || error)
         console.warn('[taglio] screenshot failed', error)
+      }
+      let screenshot = null
+      let screenshotError = null
+      try {
+        screenshot = await within(renderScreen(slice, captureLog), 10)
+      } catch (error) {
+        screenshotError = String((error && error.message) || error)
       }
       const payload = {
         note,
         url: window.location.pathname + window.location.search,
         title: document.title,
-        viewport: { width: window.innerWidth, height: window.innerHeight, scrollY: Math.round(window.scrollY) },
+        viewport: { width: window.innerWidth, height: window.innerHeight, scrollX: Math.round(window.scrollX), scrollY: Math.round(window.scrollY) },
+        environment: environment(),
         rect: { x: Math.round(slice.x), y: Math.round(slice.y), width: Math.round(slice.width), height: Math.round(slice.height) },
         elements,
+        errors: before(errors, now),
+        failedRequests: before(failures, now),
         png,
+        screenshot,
         captureError,
+        screenshotError,
         captureLog
       }
       if (connection.ok && (await deliver({ key, payload }))) return
@@ -567,6 +853,7 @@ export function mount({ port = 4519, server } = {}) {
   if (button) return
   SERVER = server || `http://localhost:${port}`
   KEY = `taglio:${new URL(SERVER).port || port}`
+  listen()
   // A 44px magenta circle with a solid pencil, so it reads as a tool rather
   // than part of the page, and a dot on it for the connection.
   button = make('button', {

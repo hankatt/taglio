@@ -67,7 +67,14 @@ can't, add it to `.taglio/config.json`:
 ## What a note holds
 
 The note has the same shape as one from a web page, with `platform: "ios"`, the app's bundle ID,
-version and build, the device, the top view controller's type, the slice's rectangle in points, a
-PNG of the slice at the screen's scale, and up to 30 accessibility elements under the slice, smallest
-first. SwiftUI and UIKit both fill the accessibility tree, so SwiftUI `Text` views come through with
-their text and frame.
+version and build, the device, and the slice's rectangle in points. It has a PNG of the slice at
+the screen's scale and a JPEG of the whole window with the slice outlined. It also has:
+
+- up to 30 accessibility elements under the slice, smallest first. SwiftUI and UIKit both fill the
+  accessibility tree, so SwiftUI `Text` views come through with their text and frame;
+- the app's own views under the slice, the UIView subclasses whose code is in the app;
+- the view controllers from the window's root to the screen on top, with their titles, the
+  selected tab and anything presented;
+- the color scheme, text size, language, locale, layout direction and orientation.
+
+[../docs/note-format.md](../docs/note-format.md) describes every field.

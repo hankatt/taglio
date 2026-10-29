@@ -37,10 +37,18 @@ Each note is a line of JSON with `id`, `note`, `url`, `json` and `image`.
 1. Mark it: `__TAGLIO__ status <id> processing`. The tray shows Processing.
 2. Read the file at `json`. It has the note, the page URL and title, the slice's rectangle and
    `elements`: each element under the slice with its selector, text and computed styles (font,
-   color, background, margin, padding, opacity). Read the PNG at `image` if there is one; if not,
-   `captureError` and `captureLog` say why, and the elements are still enough to find the code.
-3. Find the code. Search for the element's text and class names. The selector says which
-   component and stylesheet to look in, and the computed styles show which rule is winning.
+   color, background, margin, padding, opacity). In a development build of React, Vue or Svelte
+   an element also has `component`, with the component names and the source `file` (and for
+   some frameworks the `line`). `errors` and `failedRequests` list what went wrong on the page
+   before the slice, and `git` the branch and commit. Read the PNG at `image` for the slice and
+   the JPEG at `screenshot` for the whole window, with the slice outlined in magenta. If a
+   picture is missing, `captureError` or `screenshotError` says why, and the elements are still
+   enough to find the code. Every field is described in
+   https://github.com/hankatt/taglio/blob/main/docs/note-format.md.
+3. Find the code. Start with `component.file` when there is one. Otherwise search for the
+   element's text and class names. The selector says which component and stylesheet to look in,
+   and the computed styles show which rule is winning. If an error or a failed request explains
+   what's on screen, say so.
 4. Make the change the note asks for, and check it, as you would for a request in the chat. The
    dev server reloads the page.
 5. Mark it done with one short line on what changed:
@@ -52,12 +60,17 @@ Each note is a line of JSON with `id`, `note`, `url`, `json` and `image`.
 
 A note with `"platform": "ios"` comes from the app's debug build (the Taglio Swift package), in a
 simulator or on an iPhone. The app saves it in its own container and the watch collects it through
-Xcode's connection, so there's nothing to connect or approve. Its JSON has `app` (bundle ID, version and build), `device`, `screen` (the top view controller's type)
-and `elements`: the accessibility elements under the slice, each with `kind` (button, text, image,
-header…), `label`, `value`, `identifier` and `frame` in points. There's no URL and no CSS.
+Xcode's connection, so there's nothing to connect or approve. Its JSON has `app` (bundle ID,
+version and build), `device`, `screen` (the top view controller's type), `navigation` (the view
+controllers from the root to that screen, with titles and the selected tab), `environment` (color
+scheme, text size, language), `elements`: the accessibility elements under the slice, each with
+`kind` (button, text, image, header…), `label`, `value`, `identifier` and `frame` in points, and
+`views`: the app's own UIView subclasses under the slice. There's no URL and no CSS.
 
 - Find the code by searching the Swift sources for the labels, as `Text("…")`, `Label("…")` or a
-  localized key, and for identifiers in `.accessibilityIdentifier("…")`.
+  localized key, and for identifiers in `.accessibilityIdentifier("…")`. A type in `views`, like
+  `MyApp.ProductCell`, names a class to open, and `navigation` names the screens to look in.
+- A bug that only shows in dark mode or at a large text size shows in `environment`.
 - A label that isn't in the code may come from data, a string catalog, or a build older or newer
   than the checkout. Say so rather than guess.
 - The app doesn't reload on its own. After the change, build and run it in the simulator again, or

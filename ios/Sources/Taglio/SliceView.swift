@@ -62,6 +62,7 @@ final class SliceModel: ObservableObject {
 
     private func save(_ rect: CGRect) {
         let image = capture.crop(rect).pngData().map { "data:image/png;base64,\($0.base64EncodedString())" }
+        let screenshot = capture.screenshot(marking: rect).map { "data:image/jpeg;base64,\($0.base64EncodedString())" }
         let info = Bundle.main.infoDictionary
         let screen = UIScreen.main
         let payload = Payload(
@@ -80,9 +81,13 @@ final class SliceModel: ObservableObject {
                 width: Int(capture.size.width),
                 height: Int(capture.size.height)
             ),
+            navigation: capture.navigation,
+            environment: capture.environment,
             rect: .init(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height)),
             elements: capture.elements(in: rect),
-            png: image
+            views: capture.views(in: rect),
+            png: image,
+            screenshot: screenshot
         )
         do {
             onClose(try mailbox.send(payload))

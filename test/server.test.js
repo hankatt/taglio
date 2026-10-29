@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -131,4 +132,37 @@ test('a note from an iOS app keeps its own id, so its status finds its way back'
   assert.deepEqual(unhandled(root).map((n) => n.id), ['2026-10-23T07-23-29-813Z'])
   // An id that could reach outside .taglio/ is replaced.
   assert.match(saveNote(root, { note: 'x' }, { id: '../../etc' }).id, /^\d{4}-/)
+})
+
+const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q=='
+
+test('a note has the format, the window picture, and the checkout without credentials', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'taglio-'))
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'ignore' })
+  git('init', '-q', '-b', 'main')
+  fs.writeFileSync(path.join(root, 'a.txt'), 'a')
+  git('add', '.')
+  git('-c', 'user.email=test@example.com', '-c', 'user.name=Test', 'commit', '-qm', 'first')
+  git('remote', 'add', 'origin', 'https://someone:s3cret@github.com/example/app.git')
+  fs.writeFileSync(path.join(root, 'b.txt'), 'b')
+  const element = { selector: 'button.buy', component: { names: ['Card'], file: path.join(root, 'src', 'Card.jsx'), line: 4 } }
+  const note = saveNote(root, { note: 'Bigger', png: PNG, screenshot: JPEG, elements: [element] })
+  const record = JSON.parse(fs.readFileSync(note.json, 'utf8'))
+  assert.equal(record.format, 1)
+  assert.equal(record.screenshot, path.join(root, '.taglio', `${record.id}.screen.jpg`))
+  assert.equal(note.screenshot, record.screenshot)
+  assert.ok(fs.existsSync(record.screenshot))
+  assert.equal(record.git.remote, 'https://github.com/example/app.git')
+  assert.equal(record.git.branch, 'main')
+  assert.match(record.git.commit, /^[0-9a-f]{40}$/)
+  assert.equal(record.git.changed, 2)
+  assert.equal(record.elements[0].component.file, path.join('src', 'Card.jsx'))
+  assert.ok(!JSON.stringify(record).includes('s3cret'))
+})
+
+test('a note outside a git repository has no git details', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'taglio-'))
+  const record = JSON.parse(fs.readFileSync(saveNote(root, { note: 'x' }).json, 'utf8'))
+  assert.equal(record.git, null)
+  assert.equal(record.screenshot, null)
 })

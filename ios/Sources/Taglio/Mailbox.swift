@@ -2,7 +2,8 @@
 import UIKit
 
 /// What a note from the app holds. The same shape as a note from a web page,
-/// with the app, the device and the screen added.
+/// with the app, the device, the screen and the way to it added. See
+/// docs/note-format.md.
 struct Payload: Encodable {
     struct App: Encodable { let bundleId: String?; let name: String?; let version: String?; let build: String? }
     struct Device: Encodable { let model: String; let system: String; let scale: Double; let width: Int; let height: Int }
@@ -14,9 +15,13 @@ struct Payload: Encodable {
     let screen: String
     let app: App
     let device: Device
+    let navigation: [Step]
+    let environment: Environment
     let rect: Rect
     let elements: [Element]
+    let views: [OwnView]
     let png: String?
+    let screenshot: String?
 }
 
 /// Notes travel as files in the app's own container, so the app never opens

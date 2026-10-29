@@ -91,10 +91,15 @@ npx taglio status <id> failed "Couldn't find that component"
 
 ## What a note holds
 
-`.taglio/<id>.json` has the note, the page's URL and title, the viewport, the slice's rectangle and
-up to 16 elements under the slice. Each element has a selector (its tag, id and classes, and those
-of three ancestors), its text, and its font, color, background, margin, padding and opacity.
-`.taglio/<id>.png` is the slice at up to twice its size on screen.
+`.taglio/<id>.json` has the note, the page's URL and title, the window's size and settings (color
+scheme, language), the slice's rectangle and up to 16 elements under the slice. Each element has
+a selector (its tag, id and classes, and those of three ancestors), its text, and its font, color,
+background, margin, padding and opacity. In a development build of React, Vue or Svelte it also
+has the component that rendered it and the source file. The note lists errors and failed requests
+from before the slice, and the git branch and commit the watch ran in. `.taglio/<id>.png` is the
+slice at up to twice its size on screen, and `.taglio/<id>.screen.jpg` the whole window with the
+slice outlined. [docs/note-format.md](docs/note-format.md) describes every field, for anything else
+you'd like to read the notes with.
 
 ## Setting it up by hand
 
