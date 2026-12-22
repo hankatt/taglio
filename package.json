@@ -1,6 +1,6 @@
 {
   "name": "@taglio/cli",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Slice part of your running app, add a note, and send both to your terminal, where Claude Code picks it up and makes the change.",
   "license": "MIT",
   "author": "Henrik Wiberg",
