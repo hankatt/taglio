@@ -47,6 +47,15 @@ Then:
 You can start slicing before step 2. Notes wait in the browser, through reloads, and go to the
 terminal as soon as it connects.
 
+#### Sending CSS from the inspector
+
+Change values in your browser's Styles panel as usual. The pencil bumps and a badge counts the
+changes. Press Send beside it, and Claude Code gets each selector with its old and new value and
+the file it's in, and writes them to your code. Press "Style changes" first to see the list, leave
+some out or add a note. Edits you haven't sent stay listed through a reload.
+
+It doesn't see edits to `element.style`, or new rules added with the panel's + button.
+
 ### iOS apps
 
 In the folder with your `.xcodeproj`:

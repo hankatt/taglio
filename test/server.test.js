@@ -166,3 +166,17 @@ test('a note outside a git repository has no git details', () => {
   assert.equal(record.git, null)
   assert.equal(record.screenshot, null)
 })
+
+test('style changes are saved with their files from the root, counted for the terminal, and served', async () => {
+  await withServer(async ({ root, base, notes }) => {
+    const styleChanges = [{ selector: '.a', within: [], file: path.join(root, 'src/a.css'), changes: [{ property: 'gap', before: '1px', after: '4px' }] }]
+    const res = await post(base, 'http://localhost:5173', { note: '1 style change from the inspector', url: '/', elements: [], styleChanges })
+    assert.equal((await res.json()).ok, true)
+    assert.equal(notes[0].styleChanges, 1)
+    assert.equal(notes[0].image, null)
+    const saved = JSON.parse(fs.readFileSync(notes[0].json, 'utf8'))
+    assert.equal(saved.styleChanges[0].file, 'src/a.css')
+    assert.equal(saved.styleChanges[0].changes[0].after, '4px')
+    assert.match(await (await fetch(`${base}/client/styles.js`)).text(), /createStyleWatch/)
+  })
+})

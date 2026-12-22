@@ -11,6 +11,10 @@
 //
 // The tray beside the pencil shows each note's status: Sent, Processing, Done.
 //
+// CSS changed in the browser's inspector is counted in a badge on the pencil,
+// which bumps with each change, and has a Send button in the tray. It goes as
+// a note of its own (styles.js).
+//
 // A dot on the pencil shows whether a terminal is connected. Notes sent while
 // none is wait in the browser (IndexedDB, so a reload keeps them) and go as
 // soon as one connects.
@@ -19,6 +23,7 @@
 // disturb the page's own rendering.
 
 import { domToPng } from 'modern-screenshot'
+import { count, createStyleWatch } from './styles.js'
 
 const BLUE = '#0a84ff'
 const MAGENTA = '#f0f'
@@ -588,6 +593,157 @@ async function deliver({ key, payload }) {
   return true
 }
 
+// Sends a note, or keeps it in the browser until a terminal connects.
+async function hand(key, payload) {
+  if (connection.ok && (await deliver({ key, payload }))) return
+  try {
+    await outbox.put({ key, payload })
+    update(key, { state: 'waiting' })
+  } catch {
+    update(key, { state: 'failed', message: 'Could not keep the note for later', doneAt: Date.now() })
+  }
+}
+
+const page = () => ({
+  url: window.location.pathname + window.location.search,
+  title: document.title,
+  viewport: { width: window.innerWidth, height: window.innerHeight, scrollX: Math.round(window.scrollX), scrollY: Math.round(window.scrollY) },
+  environment: environment()
+})
+
+// The CSS changed in the inspector and not sent yet.
+let styles = null
+let panel = null
+let badge = null
+let counted = 0
+
+const amount = (edits) => `${count(edits)} style change${count(edits) === 1 ? '' : 's'}`
+
+function watchStyles() {
+  styles = createStyleWatch({
+    sheets: () => [...document.styleSheets, ...(document.adoptedStyleSheets || [])],
+    storage: window.sessionStorage,
+    key: `${KEY}:styles`,
+    onChange: (edits) => {
+      const n = count(edits)
+      if (n && n >= counted) bump()
+      counted = n
+      render()
+      if (panel) openStyles()
+    }
+  })
+  // Twice a second while the tab is visible, or less often on a page with so
+  // many rules that a scan would take more than a hundredth of the time.
+  const loop = () => {
+    let took = 0
+    if (document.visibilityState === 'visible') {
+      const start = performance.now()
+      styles.scan()
+      took = performance.now() - start
+    }
+    setTimeout(loop, Math.max(500, took * 100))
+  }
+  loop()
+}
+
+// The pencil swells and settles, so a change made over in the inspector is
+// seen to arrive here.
+function bump() {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  button.animate(
+    [{ transform: 'scale(1)' }, { transform: 'scale(1.1)', offset: 0.35 }, { transform: 'scale(.98)', offset: 0.7 }, { transform: 'scale(1)' }],
+    { duration: 340, easing: 'ease-out' }
+  )
+}
+
+function paintBadge(n) {
+  css(badge, { display: n ? 'grid' : 'none' })
+  badge.textContent = n > 99 ? '99+' : n || ''
+}
+
+async function sendStyles(text = '') {
+  styles.scan()
+  const edits = styles.edits()
+  closeStyles()
+  if (!edits.length) return
+  const key = `${Date.now()}`
+  const note = text.trim() || `${amount(edits)} from the inspector`
+  const payload = {
+    note,
+    ...page(),
+    rect: null,
+    elements: [],
+    styleChanges: edits,
+    errors: [],
+    failedRequests: []
+  }
+  track({ key, id: null, note, state: 'sending' })
+  styles.clear(edits)
+  await hand(key, payload)
+}
+
+function closeStyles() {
+  panel?.remove()
+  panel = null
+}
+
+const textButton = (parent, label, onClick) => {
+  const el = make('button', {
+    height: '24px', padding: '0 10px', border: '.5px solid rgba(255,255,255,.14)', borderRadius: '12px', flex: 'none',
+    background: 'rgba(255,255,255,.1)', color: 'rgba(255,255,255,.85)', font: `500 12px/1 ${FONT}`, cursor: 'pointer'
+  }, parent)
+  el.type = 'button'
+  el.textContent = label
+  el.addEventListener('click', onClick)
+  return el
+}
+
+// The list behind the count: each rule with its old and new values, a cross
+// to leave one out, and room for a note.
+function openStyles() {
+  const typed = panel?.querySelector('textarea')?.value || ''
+  closeStyles()
+  const edits = styles.edits()
+  if (!edits.length) return
+  panel = make('div', {
+    position: 'fixed', left: '14px', bottom: '68px', zIndex: Z, width: '340px', maxWidth: 'calc(100vw - 28px)', maxHeight: 'calc(100vh - 90px)',
+    boxSizing: 'border-box', overflow: 'auto', padding: '12px', borderRadius: '12px', background: '#1c1c1e', color: '#fff',
+    font: `12px/1.45 ${FONT}`, textAlign: 'left', boxShadow: '0 8px 30px rgba(0,0,0,.5)', border: '.5px solid rgba(255,255,255,.12)'
+  })
+  const mono = 'ui-monospace, Menlo, monospace'
+  for (const edit of edits) {
+    const item = make('div', { display: 'flex', gap: '8px', alignItems: 'flex-start', marginBottom: '10px' }, panel)
+    const text = make('div', { flex: '1', minWidth: '0', overflowWrap: 'anywhere', font: `11px/1.5 ${mono}` }, item)
+    const line = (content, color) => (make('div', { color }, text).textContent = content)
+    for (const block of edit.within) line(block, 'rgba(255,255,255,.5)')
+    line(edit.selector, '#fff')
+    if (edit.renamedFrom) line(`was ${edit.renamedFrom}`, 'rgba(255,255,255,.5)')
+    for (const c of edit.changes) line(`${c.property}: ${c.before ?? 'not set'} → ${c.after ?? 'removed'}`, 'rgba(255,255,255,.75)')
+    if (!edit.onPage) line('Reloaded since, so not on the page now', 'rgba(255,255,255,.5)')
+    const drop = make('button', { flex: 'none', padding: '0 4px', border: '0', background: 'none', color: 'rgba(255,255,255,.5)', font: `16px/1 ${FONT}`, cursor: 'pointer' }, item)
+    drop.type = 'button'
+    drop.textContent = '×'
+    drop.setAttribute('aria-label', `Leave out ${edit.selector}`)
+    drop.addEventListener('click', () => styles.clear([edit]))
+  }
+  const area = make('textarea', {
+    width: '100%', height: '40px', boxSizing: 'border-box', resize: 'none', border: '0', outline: 'none', padding: '0',
+    background: 'transparent', color: '#fff', font: `14px/1.4 ${FONT}`
+  }, panel)
+  area.placeholder = 'Add a note if you like. Enter sends.'
+  area.value = typed
+  area.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeStyles()
+    if (event.key !== 'Enter' || event.shiftKey) return
+    event.preventDefault()
+    sendStyles(area.value)
+  })
+  const row = make('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px' }, panel)
+  textButton(row, 'Close', closeStyles)
+  textButton(row, 'Send', () => sendStyles(area.value))
+  area.focus()
+}
+
 // The tray beside the pencil: one pill per note, showing where it is.
 // Sending, Waiting and Sent come from the page; Claude marks a note
 // Processing and then Done (`taglio status`), which the page picks up by
@@ -616,7 +772,7 @@ let timer = 0
 
 function pill(parent) {
   return make('div', {
-    display: 'flex', alignItems: 'center', gap: '8px', maxWidth: '340px', padding: '7px 12px 7px 10px',
+    display: 'flex', alignItems: 'center', gap: '8px', maxWidth: '340px', minHeight: '32px', boxSizing: 'border-box', padding: '7px 12px 7px 10px',
     borderRadius: '16px', background: 'rgba(28,28,30,.92)', border: '.5px solid rgba(255,255,255,.14)',
     color: '#fff', font: `12px/1.3 ${FONT}`, boxShadow: '0 4px 16px rgba(0,0,0,.35)', pointerEvents: 'auto'
   }, parent)
@@ -654,6 +810,19 @@ function render() {
         render()
       })
     }
+  }
+  const edits = styles ? styles.edits() : []
+  paintBadge(count(edits))
+  if (edits.length) {
+    const row = pill(tray)
+    css(row, { padding: '3px 4px 3px 12px' })
+    const open = make('button', { padding: '0', border: '0', background: 'none', color: '#fff', font: `600 12px/1.3 ${FONT}`, cursor: 'pointer' }, row)
+    open.type = 'button'
+    open.textContent = `${count(edits) === 1 ? 'Style change' : 'Style changes'}`
+    open.setAttribute('aria-label', `See ${amount(edits)}`)
+    open.title = 'See what changed'
+    open.addEventListener('click', () => (panel ? closeStyles() : openStyles()))
+    textButton(row, 'Send', () => sendStyles(panel?.querySelector('textarea')?.value))
   }
   poll(list)
 }
@@ -792,10 +961,7 @@ function start() {
       }
       const payload = {
         note,
-        url: window.location.pathname + window.location.search,
-        title: document.title,
-        viewport: { width: window.innerWidth, height: window.innerHeight, scrollX: Math.round(window.scrollX), scrollY: Math.round(window.scrollY) },
-        environment: environment(),
+        ...page(),
         rect: { x: Math.round(slice.x), y: Math.round(slice.y), width: Math.round(slice.width), height: Math.round(slice.height) },
         elements,
         errors: before(errors, now),
@@ -806,13 +972,7 @@ function start() {
         screenshotError,
         captureLog
       }
-      if (connection.ok && (await deliver({ key, payload }))) return
-      try {
-        await outbox.put({ key, payload })
-        update(key, { state: 'waiting' })
-      } catch {
-        update(key, { state: 'failed', message: 'Could not keep the note for later', doneAt: Date.now() })
-      }
+      await hand(key, payload)
     }
   }
 
@@ -865,18 +1025,28 @@ export function mount({ port = 4519, server } = {}) {
   // Material Icons "edit".
   button.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>'
   dot = make('span', {
-    position: 'absolute', right: '1px', top: '1px', width: '11px', height: '11px', borderRadius: '50%',
+    position: 'absolute', right: '1px', bottom: '1px', width: '11px', height: '11px', borderRadius: '50%',
     border: '2px solid #fff', boxSizing: 'border-box', background: '#8e8e93'
   }, button)
+  // The count of style changes sits top right, where a badge is expected, so
+  // the connection's dot is at the bottom.
+  badge = make('span', {
+    position: 'absolute', right: '-4px', top: '-4px', minWidth: '18px', height: '18px', padding: '0 5px', boxSizing: 'border-box',
+    borderRadius: '9px', background: '#fff', color: '#1c1c1e', font: `700 11px/1 ${FONT}`, placeItems: 'center', display: 'none',
+    boxShadow: '0 1px 4px rgba(0,0,0,.35)'
+  }, button)
   button.addEventListener('click', start)
+  // 6px higher than the pencil, half the difference between its 44px and a
+  // pill's 32px, so the lowest pill is centred on it. More stack upwards.
   tray = make('div', {
-    position: 'fixed', left: '68px', bottom: '14px', zIndex: Z - 1, display: 'flex', flexDirection: 'column',
+    position: 'fixed', left: '68px', bottom: '20px', zIndex: Z - 1, display: 'flex', flexDirection: 'column',
     alignItems: 'flex-start', gap: '6px', pointerEvents: 'none'
   })
   // A note left Sending by a reload mid-capture never finished; drop it.
   save(load().filter((n) => n.state !== 'sending'))
   paintButton()
   render()
+  watchStyles()
   watchConnection()
   window.addEventListener('keydown', (event) => {
     if (event.altKey && event.shiftKey && event.code === 'KeyS') {

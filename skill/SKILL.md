@@ -56,6 +56,19 @@ Each note is a line of JSON with `id`, `note`, `url`, `json` and `image`.
    it `failed` with the reason, and say more in the chat.
 6. Reply in the chat in a line or two: what you changed, and anything the user should check.
 
+### Style changes from the inspector
+
+A note with `styleChanges` is CSS the user changed in the browser's inspector. There's no slice or
+picture. Each entry in its JSON is a rule with `selector`, `within` (the @media or other blocks round
+it), `file` where known, and `changes`, each with `property`, `before` and `after`.
+
+- Set exactly those values in the source. An `after` of null means remove the property.
+- Find the rule by `selector` in `file`, inside the same `within`. If the source writes the value
+  another way, like a variable, a token or a utility class, change it there, and say so if that
+  also changes other places.
+- The browser rewrites values, like `#fff` as `rgb(255, 255, 255)`. Keep the source's own style.
+- If the note has more text than the count, follow that too.
+
 ### Notes from an iOS app
 
 A note with `"platform": "ios"` comes from the app's debug build (the Taglio Swift package), in a

@@ -42,6 +42,7 @@ running. An iOS app built before the last edit is one example.
 | `elements` | Up to 16 elements. First the topmost element at each point of a 7 by 7 grid across the slice, then the controls, images and elements with their own text that lie wholly inside it, smallest first. |
 | `errors` | Up to 20 errors since the overlay started: uncaught errors, unhandled promise rejections and files that failed to load. Each has `kind` (`error`, `rejection` or `resource`), `message`, and where known `source` and `stack`, plus `secondsBefore`, the seconds before the slice. |
 | `failedRequests` | Up to 20 requests since the page loaded that got a status of 400 or more, each with `url`, `status`, `type` (like `fetch` or `img`) and `secondsBefore`. Chrome, Edge and Firefox report these. Safari doesn't, and a request to another site shows no status unless that site allows it. |
+| `styleChanges` | CSS changed in the browser's inspector, described below. Only in a note sent with the tray's Style changes button. Such a note has no slice: `rect`, `image` and `screenshot` are null and `elements` is empty. When nothing was typed, `note` is a line like `3 style changes from the inspector`. |
 | `captureError`, `screenshotError` | Why the slice's or the window's picture is missing, or null. |
 | `captureLog` | Each drawing step with its time, to show where a slow picture spent it. |
 
@@ -56,6 +57,20 @@ Each element has:
 | `text` | Its own text, or failing that all the text inside it, up to 120 characters. |
 | `component` | Present in a development build of React, Vue or Svelte. `names` has the component that rendered the element and up to three around it, innermost first. `file` is the source file, from the project's root. `line` is there for React 18 and older, Vue and Svelte. React 19 gives the file but not a reliable line. |
 | `style` | The computed `font`, `color`, `background`, `margin`, `padding` and `opacity`. |
+
+Each entry in `styleChanges` is one rule:
+
+| Field | What it holds |
+| --- | --- |
+| `selector` | The rule's selector as it is now. |
+| `renamedFrom` | The selector before, when that was edited. |
+| `within` | The blocks round the rule, outermost first, like `["@media (max-width: 767px)"]`. |
+| `file` | The stylesheet's source file from the project's root, where Vite or a webpack source map names it. Otherwise the stylesheet's path on the server, or null. |
+| `changes` | Each changed `property` with its value `before` and `after`. `before` is null for one that was added, `after` for one that was removed or unticked. |
+| `onPage` | False when a reload has undone the edit on the page since. |
+
+Edits to `element.style`, rules added with the inspector's + button and stylesheets from other
+sites aren't included.
 
 ## Notes from an iOS app
 
