@@ -2,6 +2,30 @@
 import SwiftUI
 import UIKit
 
+/// Where a note goes once the Mac has it.
+///
+/// The app chooses, the Mac acts. Nothing here talks to Linear: a token on the phone would sit in
+/// an app container, and the Mac already holds the one `taglio watch` runs with.
+enum Destination: String, CaseIterable, Identifiable {
+    /// Straight to the session watching this project, which is what taglio has always done.
+    case claude
+    /// An issue, for something worth fixing but not now.
+    case linear
+
+    var id: String { rawValue }
+
+    var label: String { self == .claude ? "Claude" : "Linear" }
+    var symbol: String { self == .claude ? "paperplane.fill" : "tray.and.arrow.down.fill" }
+
+    private static let key = "taglio.destination"
+
+    static var restored: Destination {
+        UserDefaults.standard.string(forKey: key).flatMap(Destination.init(rawValue:)) ?? .claude
+    }
+
+    func remember() { UserDefaults.standard.set(rawValue, forKey: Self.key) }
+}
+
 @MainActor
 final class SliceModel: ObservableObject {
     enum Phase { case select, note }
@@ -16,6 +40,10 @@ final class SliceModel: ObservableObject {
     @Published var sending = false
     @Published var error: String?
     @Published var project: String?
+    /// Remembered between slices, because a run of notes usually goes the same way.
+    @Published var destination = Destination.restored {
+        didSet { destination.remember() }
+    }
 
     init(capture: Capture, mailbox: Mailbox) {
         self.capture = capture
@@ -67,6 +95,7 @@ final class SliceModel: ObservableObject {
         let screen = UIScreen.main
         let payload = Payload(
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
+            destination: destination.rawValue,
             screen: capture.screen,
             app: .init(
                 bundleId: Bundle.main.bundleIdentifier,
@@ -245,6 +274,8 @@ struct SliceView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
+                DestinationPicker(destination: $model.destination)
+                    .padding(.trailing, 2)
                 Button { model.cancel() } label: { icon("xmark", "Cancel") }
                     .roundButton()
                 Button { model.reslice() } label: { icon("crop", "Reslice") }
@@ -285,6 +316,35 @@ private extension View {
         } else {
             button.background(prominent ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.regularMaterial), in: Circle())
         }
+    }
+}
+
+/// Which way the note goes, as a menu rather than a toggle: a toggle would have to say which of
+/// the two it currently means, and a two-item menu says it on its face.
+private struct DestinationPicker: View {
+    @Binding var destination: Destination
+
+    var body: some View {
+        Menu {
+            Picker("Send to", selection: $destination) {
+                ForEach(Destination.allCases) { option in
+                    Label(option.label, systemImage: option.symbol).tag(option)
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(destination.label)
+                    .font(.footnote.weight(.medium))
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(.quaternary, in: Capsule())
+        }
+        .accessibilityLabel("Send to")
+        .accessibilityValue(destination.label)
     }
 }
 #endif

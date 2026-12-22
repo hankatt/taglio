@@ -21,6 +21,7 @@ away. New fields can appear in the same format, so a reader should ignore fields
 | `id` | The note's id, as in the file names. |
 | `note` | What the person typed. |
 | `origin` | Where the note came from: the page's origin, or `ios app on <device>`. |
+| `destination` | Where the note is meant to end up: `claude` or `linear`. The app only states it; the watch is what acts on it, which is what keeps any API token off the phone. Absent on notes written before the field existed, and absent means `claude`. |
 | `rect` | The slice, as `x`, `y`, `width` and `height` in CSS pixels or points from the window's top left. |
 | `image` | The path of the slice's PNG, or null if taglio couldn't draw it. |
 | `screenshot` | The path of the window's JPEG, or null. |

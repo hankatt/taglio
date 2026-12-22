@@ -114,6 +114,9 @@ tray, the command runs `node "$TAGLIO_BIN" status <id> <state> [message]`. A not
 without a status is handed to it again the next time `taglio watch` starts. Its output goes to
 stderr, so the watch's own output stays one line of JSON per note.
 
+[docs/recipes/linear.md](docs/recipes/linear.md) is one such command, which files each note as a
+Linear issue.
+
 ## What a note holds
 
 `.taglio/<id>.json` has the note, the page's URL and title, the window's size and settings (color

@@ -12,6 +12,9 @@ struct Payload: Encodable {
     var id = ""
     let note: String
     let platform = "ios"
+    /// Where the note should end up. The app only states it; `taglio watch` on the Mac is what
+    /// acts on it, which is what keeps any API token off the phone.
+    let destination: String
     let screen: String
     let app: App
     let device: Device

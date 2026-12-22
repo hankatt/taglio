@@ -7,7 +7,7 @@
 
 import path from 'node:path'
 import { init, configuredPort, portFor, readPackage, detect } from '../lib/init.js'
-import { createServer, setStatus, unhandled, projectName, VERSION } from '../lib/server.js'
+import { createServer, setStatus, unhandled, projectName, readNote, VERSION } from '../lib/server.js'
 import { watchApple, bundleId } from '../lib/apple.js'
 import { noteHook } from '../lib/hook.js'
 
@@ -39,9 +39,28 @@ function watch() {
   // onNote (lib/hook.js).
   const hook = noteHook(root)
   if (hook) process.stderr.write(`taglio: running \`${hook.command}\` for each note.\n`)
+  // Where a note goes is the sender's choice, carried on the note itself.
+  //
+  // `claude` prints it, which is how the session hears about it. Anything else is the project's
+  // own command's to deal with: the Linear recipe in docs/recipes, or whatever is configured as
+  // onNote. A note that went to the tracker is not also handed to the session, because choosing
+  // the tracker is precisely saying this one is not for now.
+  //
+  // A note with no destination predates the choice and is treated as `claude`, which is what
+  // taglio did for every note before there was anywhere else to send one.
   const say = (summary) => {
-    print(summary)
-    hook?.(summary)
+    const destination = readNote(root, summary.id)?.destination || 'claude'
+    if (destination === 'claude') {
+      print(summary)
+      hook?.(summary)
+      return
+    }
+    if (!hook) {
+      process.stderr.write(`taglio: ${summary.id} is addressed to ${destination}, but no onNote command is set in .taglio/config.json.\n`)
+      setStatus(root, summary.id, 'failed', `Nothing is set up to handle ${destination}`)
+      return
+    }
+    hook(summary)
   }
 
   // An iOS app's notes come through its container, not the network.
