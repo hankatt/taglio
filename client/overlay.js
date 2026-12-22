@@ -23,6 +23,7 @@
 // disturb the page's own rendering.
 
 import { domToPng } from 'modern-screenshot'
+import { arrive, glass, leave, settle, tinted } from './glass.js'
 import { count, createStyleWatch } from './styles.js'
 
 const BLUE = '#0a84ff'
@@ -550,7 +551,10 @@ function watchConnection() {
 function paintButton() {
   if (!button) return
   css(dot, { background: connection.ok ? '#30d158' : '#8e8e93' })
-  button.title = connection.ok
+  const n = styles ? count(styles.edits()) : 0
+  button.title = n
+    ? `See ${amount(styles.edits())}. Alt+Shift+S slices`
+    : connection.ok
     ? `taglio, connected to ${connection.project} (Alt+Shift+S)`
     : 'taglio, not connected. Run /taglio in Claude Code, or npx taglio watch (Alt+Shift+S)'
   button.setAttribute('aria-label', button.title)
@@ -588,8 +592,13 @@ async function deliver({ key, payload }) {
     return false
   }
   const result = await response.json().catch(() => null)
-  if (response.ok && result && result.ok) update(key, { id: result.id, state: 'queued' })
-  else update(key, { state: 'failed', message: (result && result.error) || 'Could not send', doneAt: Date.now() })
+  if (response.ok && result && result.ok) {
+    putBack.delete(key)
+    update(key, { id: result.id, state: 'queued' })
+  } else {
+    update(key, { state: 'failed', message: (result && result.error) || 'Could not send', doneAt: Date.now() })
+    returnStyles(key)
+  }
   return true
 }
 
@@ -601,6 +610,7 @@ async function hand(key, payload) {
     update(key, { state: 'waiting' })
   } catch {
     update(key, { state: 'failed', message: 'Could not keep the note for later', doneAt: Date.now() })
+    returnStyles(key)
   }
 }
 
@@ -615,23 +625,53 @@ const page = () => ({
 let styles = null
 let panel = null
 let badge = null
+let badged = false
 let counted = 0
+let listed = ''
+
+// For each note of style changes not taken yet, what puts them back on the
+// list if it fails.
+const putBack = new Map()
+function returnStyles(key) {
+  putBack.get(key)?.()
+  putBack.delete(key)
+}
+
+// The changes alone, without whether a reload has undone them.
+const gist = (edits) => JSON.stringify(edits.map(({ onPage, ...edit }) => edit))
 
 const amount = (edits) => `${count(edits)} style change${count(edits) === 1 ? '' : 's'}`
 
 function watchStyles() {
+  const scratch = document.createElement('i').style
   styles = createStyleWatch({
     sheets: () => [...document.styleSheets, ...(document.adoptedStyleSheets || [])],
     storage: window.sessionStorage,
     key: `${KEY}:styles`,
+    path: () => window.location.pathname,
+    parts: (property, value) => {
+      scratch.cssText = `${property}: ${value}`
+      return [...scratch]
+    },
+    computed: (selector, property) => {
+      try {
+        return getComputedStyle(document.querySelector(selector)).getPropertyValue(property)
+      } catch {
+        return null // nothing matches, or it's a keyframe
+      }
+    },
     onChange: (edits) => {
       const n = count(edits)
-      if (n && n >= counted) bump()
+      if (n && n >= counted && gist(edits) !== listed) bump()
       counted = n
+      listed = gist(edits)
       render()
       if (panel) openStyles()
     }
   })
+  counted = count(styles.edits())
+  listed = gist(styles.edits())
+  render()
   // Twice a second while the tab is visible, or less often on a page with so
   // many rules that a scan would take more than a hundredth of the time.
   const loop = () => {
@@ -657,12 +697,30 @@ function bump() {
 }
 
 function paintBadge(n) {
-  css(badge, { display: n ? 'grid' : 'none' })
-  badge.textContent = n > 99 ? '99+' : n || ''
+  const arrives = n > 0 && !badged
+  const goes = !n && badged
+  badged = n > 0
+  if (n) {
+    badge.getAnimations().forEach((a) => a.cancel())
+    css(badge, { display: 'grid' })
+    badge.textContent = n > 99 ? '99+' : n
+  }
+  if (goes) {
+    const out = badge.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0)' }], { duration: 160, easing: 'ease-in' })
+    out.onfinish = () => css(badge, { display: 'none' })
+  }
+  if (arrives) {
+    badge.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' })
+    // Grows from nothing, a little past its size once, and settles.
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      badge.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'cubic-bezier(.3, 1.45, .5, 1)' })
+    }
+  }
+  paintButton()
 }
 
 async function sendStyles(text = '') {
-  styles.scan()
+  styles.scan(true)
   const edits = styles.edits()
   closeStyles()
   if (!edits.length) return
@@ -678,13 +736,31 @@ async function sendStyles(text = '') {
     failedRequests: []
   }
   track({ key, id: null, note, state: 'sending' })
-  styles.clear(edits)
+  putBack.set(key, styles.clear(edits))
   await hand(key, payload)
 }
 
+// Out of the pencil, which is under its bottom left corner.
+const FROM_PENCIL = '22px calc(100% + 32px)'
+
+// More text, so darker and more frosted than a pill.
+const PANE = { tint: 'rgba(12,12,14,.72)', solid: '#1c1c1e', blur: 14 }
+
 function closeStyles() {
-  panel?.remove()
+  if (panel) leave(panel, { origin: FROM_PENCIL, to: 0.6 })
   panel = null
+}
+
+// A cross, drawn rather than typed so it's centred and its weight is ours. The
+// button is 24px, larger than the cross, and its margins take back the extra.
+const cross = (parent) => {
+  const el = make('button', {
+    flex: 'none', display: 'grid', placeItems: 'center', width: '24px', height: '24px', margin: '-4px -7px -4px -3px', padding: '0',
+    border: '0', background: 'none', color: 'rgba(255,255,255,.92)', cursor: 'pointer'
+  }, parent)
+  el.type = 'button'
+  el.innerHTML = '<svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor" stroke-width="1.33" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M.9.9l7.2 7.2M8.1.9L.9 8.1"/></svg>'
+  return el
 }
 
 const textButton = (parent, label, onClick) => {
@@ -699,20 +775,25 @@ const textButton = (parent, label, onClick) => {
 }
 
 // The list behind the count: each rule with its old and new values, a cross
-// to leave one out, and room for a note.
+// to leave one out, and room for a note. Only the list scrolls, so Send stays
+// in view in a short window, as with the inspector docked below.
 function openStyles() {
   const typed = panel?.querySelector('textarea')?.value || ''
-  closeStyles()
   const edits = styles.edits()
-  if (!edits.length) return
+  if (!edits.length) return closeStyles()
+  const before = panel
+  before?.remove()
   panel = make('div', {
     position: 'fixed', left: '14px', bottom: '68px', zIndex: Z, width: '340px', maxWidth: 'calc(100vw - 28px)', maxHeight: 'calc(100vh - 90px)',
-    boxSizing: 'border-box', overflow: 'auto', padding: '12px', borderRadius: '12px', background: '#1c1c1e', color: '#fff',
-    font: `12px/1.45 ${FONT}`, textAlign: 'left', boxShadow: '0 8px 30px rgba(0,0,0,.5)', border: '.5px solid rgba(255,255,255,.12)'
+    boxSizing: 'border-box', display: 'flex', flexDirection: 'column', padding: '16px', color: '#fff',
+    font: `12px/1.45 ${FONT}`, textAlign: 'left'
   })
+  glass(panel, { ...PANE, radius: 22 })
+  if (!before) arrive(panel, { from: 0.85, over: 0.012, origin: FROM_PENCIL })
+  const list = make('div', { flex: '0 1 auto', minHeight: '0', overflow: 'auto', marginBottom: '8px' }, panel)
   const mono = 'ui-monospace, Menlo, monospace'
   for (const edit of edits) {
-    const item = make('div', { display: 'flex', gap: '8px', alignItems: 'flex-start', marginBottom: '10px' }, panel)
+    const item = make('div', { display: 'flex', gap: '8px', alignItems: 'flex-start', marginBottom: '10px' }, list)
     const text = make('div', { flex: '1', minWidth: '0', overflowWrap: 'anywhere', font: `11px/1.5 ${mono}` }, item)
     const line = (content, color) => (make('div', { color }, text).textContent = content)
     for (const block of edit.within) line(block, 'rgba(255,255,255,.5)')
@@ -720,14 +801,13 @@ function openStyles() {
     if (edit.renamedFrom) line(`was ${edit.renamedFrom}`, 'rgba(255,255,255,.5)')
     for (const c of edit.changes) line(`${c.property}: ${c.before ?? 'not set'} → ${c.after ?? 'removed'}`, 'rgba(255,255,255,.75)')
     if (!edit.onPage) line('Reloaded since, so not on the page now', 'rgba(255,255,255,.5)')
-    const drop = make('button', { flex: 'none', padding: '0 4px', border: '0', background: 'none', color: 'rgba(255,255,255,.5)', font: `16px/1 ${FONT}`, cursor: 'pointer' }, item)
-    drop.type = 'button'
-    drop.textContent = '×'
+    const drop = cross(item)
+    css(drop, { marginTop: '-3.5px' }) // level with the first line
     drop.setAttribute('aria-label', `Leave out ${edit.selector}`)
     drop.addEventListener('click', () => styles.clear([edit]))
   }
   const area = make('textarea', {
-    width: '100%', height: '40px', boxSizing: 'border-box', resize: 'none', border: '0', outline: 'none', padding: '0',
+    flex: 'none', width: '100%', height: '40px', boxSizing: 'border-box', resize: 'none', border: '0', outline: 'none', padding: '0',
     background: 'transparent', color: '#fff', font: `14px/1.4 ${FONT}`
   }, panel)
   area.placeholder = 'Add a note if you like. Enter sends.'
@@ -738,7 +818,9 @@ function openStyles() {
     event.preventDefault()
     sendStyles(area.value)
   })
-  const row = make('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px' }, panel)
+  const row = make('div', { display: 'flex', flex: 'none', gap: '8px' }, panel)
+  textButton(row, 'Clear all', () => styles.clear(edits))
+  css(textButton(row, 'Slice', start), { marginRight: 'auto' })
   textButton(row, 'Close', closeStyles)
   textButton(row, 'Send', () => sendStyles(area.value))
   area.focus()
@@ -769,61 +851,101 @@ const save = (list) => {
 
 let tray = null
 let timer = 0
+let drawn = false
+const rows = new Map() // what a pill is for -> { el, sign }
 
-function pill(parent) {
-  return make('div', {
-    display: 'flex', alignItems: 'center', gap: '8px', maxWidth: '340px', minHeight: '32px', boxSizing: 'border-box', padding: '7px 12px 7px 10px',
-    borderRadius: '16px', background: 'rgba(28,28,30,.92)', border: '.5px solid rgba(255,255,255,.14)',
-    color: '#fff', font: `12px/1.3 ${FONT}`, boxShadow: '0 4px 16px rgba(0,0,0,.35)', pointerEvents: 'auto'
-  }, parent)
+// Dark enough for white text over a white page.
+const DARK = { tint: 'rgba(12,12,14,.62)', solid: '#1c1c1e' }
+
+const pill = () =>
+  glass(
+    make('div', {
+      display: 'flex', alignItems: 'center', gap: '8px', maxWidth: '340px', minHeight: '44px', boxSizing: 'border-box', padding: '10px 17px 10px 14px',
+      color: '#fff', font: `12px/1.3 ${FONT}`, pointerEvents: 'auto'
+    }, tray),
+    { ...DARK, radius: 22, shadow: '0 6px 20px rgba(0,0,0,.3)' }
+  )
+
+function hintPill() {
+  const el = pill()
+  el.textContent = 'Notes wait here until a terminal connects. Run /taglio in Claude Code.'
+  return el
 }
 
+function notePill(n) {
+  const row = pill()
+  row.title = [n.note, n.message].filter(Boolean).join('\n\n')
+  const light = make('span', { flex: 'none', width: '8px', height: '8px', borderRadius: '50%', background: DOT[n.state] || BLUE }, row)
+  if (n.state === 'sending' || n.state === 'processing') light.animate([{ opacity: 1 }, { opacity: 0.3 }, { opacity: 1 }], { duration: 1200, iterations: Infinity })
+  const text = make('span', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, row)
+  const label = make('strong', { fontWeight: '600', marginRight: '6px' }, text)
+  label.textContent = LABEL[n.state] || n.state
+  text.append((n.state === 'done' || n.state === 'failed') && n.message ? n.message : n.note || '(no note)')
+  if (n.state === 'done' || n.state === 'failed') {
+    const close = cross(row)
+    close.setAttribute('aria-label', 'Dismiss')
+    close.addEventListener('click', () => {
+      save(load().filter((m) => m.key !== n.key))
+      render()
+    })
+  }
+  return row
+}
+
+function stylesPill(edits) {
+  const row = pill()
+  css(row, { padding: '5px 6px 5px 17px' })
+  const open = make('button', { padding: '0', border: '0', background: 'none', color: '#fff', font: `600 12px/1.3 ${FONT}`, cursor: 'pointer' }, row)
+  open.type = 'button'
+  open.textContent = count(edits) === 1 ? 'Style change' : 'Style changes'
+  open.setAttribute('aria-label', `See ${amount(edits)}`)
+  open.title = 'See what changed'
+  open.addEventListener('click', () => (panel ? closeStyles() : openStyles()))
+  css(textButton(row, 'Send', () => sendStyles(panel?.querySelector('textarea')?.value)), { height: '32px', padding: '0 14px', borderRadius: '16px' })
+  return row
+}
+
+// Draws the pills. One whose contents are the same stays as it is, a new one
+// grows out from the pencil, one that's done is drawn back into it, and the
+// rest slide to their new places. The ones there when the page loads don't
+// move: a page that reloads on every save would never be still.
 function render() {
   const now = Date.now()
   const list = load().filter((n) => !(n.state === 'done' && n.doneAt && now - n.doneAt > KEEP))
   save(list)
-  tray.replaceChildren()
-  if (!connection.ok && list.some((n) => n.state === 'waiting')) {
-    const hint = pill(tray)
-    hint.textContent = 'Notes wait here until a terminal connects. Run /taglio in Claude Code.'
-    css(hint, { whiteSpace: 'normal', color: 'rgba(255,255,255,.75)' })
-  }
-  for (const n of list.slice(-5)) {
-    const row = pill(tray)
-    row.title = [n.note, n.message].filter(Boolean).join('\n\n')
-    const light = make('span', { flex: 'none', width: '8px', height: '8px', borderRadius: '50%', background: DOT[n.state] || BLUE }, row)
-    if (n.state === 'sending' || n.state === 'processing') light.animate([{ opacity: 1 }, { opacity: 0.3 }, { opacity: 1 }], { duration: 1200, iterations: Infinity })
-    const text = make('span', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, row)
-    const label = make('strong', { fontWeight: '600', marginRight: '6px' }, text)
-    label.textContent = LABEL[n.state] || n.state
-    text.append((n.state === 'done' || n.state === 'failed') && n.message ? n.message : n.note || '(no note)')
-    if (n.state === 'done' || n.state === 'failed') {
-      const close = make('button', {
-        flex: 'none', marginLeft: '2px', padding: '0 2px', border: '0', background: 'none', color: 'rgba(255,255,255,.5)',
-        font: `14px/1 ${FONT}`, cursor: 'pointer'
-      }, row)
-      close.type = 'button'
-      close.textContent = '×'
-      close.setAttribute('aria-label', 'Dismiss')
-      close.addEventListener('click', () => {
-        save(load().filter((m) => m.key !== n.key))
-        render()
-      })
-    }
-  }
   const edits = styles ? styles.edits() : []
-  paintBadge(count(edits))
-  if (edits.length) {
-    const row = pill(tray)
-    css(row, { padding: '3px 4px 3px 12px' })
-    const open = make('button', { padding: '0', border: '0', background: 'none', color: '#fff', font: `600 12px/1.3 ${FONT}`, cursor: 'pointer' }, row)
-    open.type = 'button'
-    open.textContent = `${count(edits) === 1 ? 'Style change' : 'Style changes'}`
-    open.setAttribute('aria-label', `See ${amount(edits)}`)
-    open.title = 'See what changed'
-    open.addEventListener('click', () => (panel ? closeStyles() : openStyles()))
-    textButton(row, 'Send', () => sendStyles(panel?.querySelector('textarea')?.value))
+  const wanted = []
+  if (!connection.ok && list.some((n) => n.state === 'waiting')) wanted.push(['hint', '', hintPill])
+  for (const n of list.slice(-5)) wanted.push([n.key, JSON.stringify([n.state, n.note, n.message]), () => notePill(n)])
+  if (edits.length) wanted.push(['styles', String(count(edits)), () => stylesPill(edits)])
+
+  const tops = new Map([...rows].map(([key, { el }]) => [key, el.offsetTop - tray.offsetHeight]))
+  const keys = new Set(wanted.map(([key]) => key))
+  for (const [key, { el }] of rows) {
+    if (keys.has(key)) continue
+    rows.delete(key)
+    // Out of the column but where it was, so the others can close up.
+    css(el, { position: 'absolute', left: '0', bottom: `${tray.offsetHeight - el.offsetTop - el.offsetHeight}px`, width: `${el.offsetWidth}px` })
+    leave(el, { origin: '-32px 50%' })
   }
+  const fresh = []
+  for (const [key, sign, build] of wanted) {
+    const row = rows.get(key)
+    if (row?.sign === sign) {
+      tray.append(row.el)
+      continue
+    }
+    const el = build()
+    if (row) row.el.replaceWith(el)
+    else fresh.push(el)
+    tray.append(el)
+    rows.set(key, { el, sign })
+  }
+  if (drawn) {
+    for (const [key, { el }] of rows) if (tops.has(key)) settle(el, tops.get(key) - (el.offsetTop - tray.offsetHeight))
+    for (const el of fresh) arrive(el, { origin: '-32px 50%' })
+  }
+  paintBadge(count(edits))
   poll(list)
 }
 
@@ -865,6 +987,7 @@ let active = false
 function start() {
   if (active) return
   active = true
+  closeStyles()
   check()
   const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z, cursor: 'crosshair', background: 'rgba(0,0,0,.18)' })
   const box = make('div', { position: 'fixed', zIndex: Z + 1, border: `1.5px solid ${BLUE}`, background: 'rgba(10,132,255,.08)', display: 'none', pointerEvents: 'none', borderRadius: '2px' })
@@ -874,9 +997,10 @@ function start() {
   if (!connection.ok) {
     banner = make('div', {
       position: 'fixed', top: '14px', left: '50%', transform: 'translateX(-50%)', zIndex: Z + 2, padding: '8px 14px',
-      borderRadius: '16px', background: 'rgba(28,28,30,.92)', color: '#fff', font: `13px/1.35 ${FONT}`,
-      pointerEvents: 'none', boxShadow: '0 4px 16px rgba(0,0,0,.35)', maxWidth: 'calc(100vw - 28px)', textAlign: 'center'
+      color: '#fff', font: `13px/1.35 ${FONT}`,
+      pointerEvents: 'none', maxWidth: 'calc(100vw - 28px)', textAlign: 'center'
     })
+    glass(banner, { ...PANE, radius: 18 })
     banner.textContent = 'No terminal connected yet. Your note will wait until you run /taglio in Claude Code.'
   }
   let from = null
@@ -888,7 +1012,7 @@ function start() {
     shade.remove()
     box.remove()
     banner?.remove()
-    form?.remove()
+    if (form) leave(form, { origin: '0 0', to: 0.7 })
     window.removeEventListener('keydown', onKey, true)
   }
   const onKey = (event) => {
@@ -901,9 +1025,10 @@ function start() {
 
   const ask = () => {
     form = make('div', {
-      position: 'fixed', zIndex: Z + 2, width: '300px', padding: '10px', borderRadius: '12px',
-      background: '#1c1c1e', boxShadow: '0 8px 30px rgba(0,0,0,.5)', border: '.5px solid rgba(255,255,255,.12)'
+      position: 'fixed', zIndex: Z + 2, width: '300px', padding: '14px', boxSizing: 'border-box'
     })
+    glass(form, { ...PANE, radius: 22 })
+    arrive(form, { from: 0.85, over: 0.012, origin: '0 0' })
     const below = rect.y + rect.height + 140 < window.innerHeight
     css(form, {
       left: `${Math.max(8, Math.min(rect.x, window.innerWidth - 316))}px`,
@@ -1018,9 +1143,10 @@ export function mount({ port = 4519, server } = {}) {
   // than part of the page, and a dot on it for the connection.
   button = make('button', {
     position: 'fixed', left: '14px', bottom: '14px', zIndex: Z - 1, width: '44px', height: '44px', padding: '0',
-    display: 'grid', placeItems: 'center', borderRadius: '50%', border: '0', background: MAGENTA,
-    color: '#fff', cursor: 'pointer', boxShadow: '0 10px 40px rgba(0,0,0,.25)'
+    display: 'grid', placeItems: 'center',
+    color: '#fff', cursor: 'pointer'
   })
+  tinted(button, { rgb: '255,62,214', solid: '#d42fb0', radius: 22, shadow: '0 6px 20px rgba(0,0,0,.22)' })
   button.type = 'button'
   // Material Icons "edit".
   button.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>'
@@ -1035,11 +1161,17 @@ export function mount({ port = 4519, server } = {}) {
     borderRadius: '9px', background: '#fff', color: '#1c1c1e', font: `700 11px/1 ${FONT}`, placeItems: 'center', display: 'none',
     boxShadow: '0 1px 4px rgba(0,0,0,.35)'
   }, button)
-  button.addEventListener('click', start)
-  // 6px higher than the pencil, half the difference between its 44px and a
-  // pill's 32px, so the lowest pill is centred on it. More stack upwards.
+  // A badge asks to be pressed to see what it counts, so then the pencil opens
+  // the list, which has a button for slicing.
+  button.addEventListener('click', () => {
+    if (panel) closeStyles()
+    else if (styles.edits().length) openStyles()
+    else start()
+  })
+  // A pill is as tall as the pencil, and the lowest one is level with it. More
+  // stack upwards.
   tray = make('div', {
-    position: 'fixed', left: '68px', bottom: '20px', zIndex: Z - 1, display: 'flex', flexDirection: 'column',
+    position: 'fixed', left: '68px', bottom: '14px', zIndex: Z - 1, display: 'flex', flexDirection: 'column',
     alignItems: 'flex-start', gap: '6px', pointerEvents: 'none'
   })
   // A note left Sending by a reload mid-capture never finished; drop it.
@@ -1047,6 +1179,7 @@ export function mount({ port = 4519, server } = {}) {
   paintButton()
   render()
   watchStyles()
+  drawn = true
   watchConnection()
   window.addEventListener('keydown', (event) => {
     if (event.altKey && event.shiftKey && event.code === 'KeyS') {

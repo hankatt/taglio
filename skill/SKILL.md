@@ -66,6 +66,8 @@ it), `file` where known, and `changes`, each with `property`, `before` and `afte
 - Find the rule by `selector` in `file`, inside the same `within`. If the source writes the value
   another way, like a variable, a token or a utility class, change it there, and say so if that
   also changes other places.
+- A property can sit beside its shorthand in the source, like `padding-top` with `padding`. Change
+  or add only the property named, after the shorthand, and leave the shorthand in place.
 - The browser rewrites values, like `#fff` as `rgb(255, 255, 255)`. Keep the source's own style.
 - If the note has more text than the count, follow that too.
 

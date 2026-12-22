@@ -67,7 +67,7 @@ Each entry in `styleChanges` is one rule:
 | `renamedFrom` | The selector before, when that was edited. |
 | `within` | The blocks round the rule, outermost first, like `["@media (max-width: 767px)"]`. |
 | `file` | The stylesheet's source file from the project's root, where Vite or a webpack source map names it. Otherwise the stylesheet's path on the server, or null. |
-| `changes` | Each changed `property` with its value `before` and `after`. `before` is null for one that was added, `after` for one that was removed or unticked. |
+| `changes` | Each changed `property` with its value `before` and `after`. `before` is null for one that was added, `after` for one that was removed or unticked. One side of a shorthand is listed by itself, like `border-top-color`, unless the browser folds it into the shorthand, like `padding: 4px 8px 8px`. |
 | `onPage` | False when a reload has undone the edit on the page since. |
 
 Edits to `element.style`, rules added with the inspector's + button and stylesheets from other

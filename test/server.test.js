@@ -178,5 +178,6 @@ test('style changes are saved with their files from the root, counted for the te
     assert.equal(saved.styleChanges[0].file, 'src/a.css')
     assert.equal(saved.styleChanges[0].changes[0].after, '4px')
     assert.match(await (await fetch(`${base}/client/styles.js`)).text(), /createStyleWatch/)
+    assert.match(await (await fetch(`${base}/client/glass.js`)).text(), /export function glass/)
   })
 })
