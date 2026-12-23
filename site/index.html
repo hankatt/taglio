@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>taglio for Claude Code</title>
+<meta name="claude:search" content="A product page for taglio, a developer tool that lets you slice part of your running web or iOS app, write a note and have Claude Code make the change. Full-width magenta, black and yellow bands with an animated walkthrough and timeline, a labelled close-up of one slice, a working pencil that slices the page itself and shows the resulting note, a CSS inspector demo and setup steps for web and iOS projects, with the status of Android.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* One dark palette in both themes, with the overlay's own magenta and blue. */
+:root{color-scheme:dark;--bg:#0c0a0c;--up:#252226;--line:#38343a;--ink:#f6f4f6;--dim:#aaa4ab;--mag:#f0f;--hot:#fb2aee;--deep:#190017;--sun:#f3c74a;--blue:#0a84ff;--done:#30d158;--busy:#ffd60a;--pad:clamp(16px,5.5vw,96px);
+--sans:Geist,-apple-system,system-ui,sans-serif;--mono:"Geist Mono",ui-monospace,Menlo,monospace}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p,ol,ul,dl,dd,pre,figure{margin:0;padding:0}ol,ul{list-style:none}
+h1,h2{font-weight:500;letter-spacing:-.03em;line-height:1.06;text-wrap:balance}
+h1{font-size:clamp(46px,10.2vw,164px);letter-spacing:-.055em;line-height:.93;font-weight:600}h2{font-size:clamp(31px,4.4vw,66px);letter-spacing:-.042em}
+h3{font-size:18px;font-weight:600;line-height:1.35}
+p{text-wrap:pretty}
+a{color:inherit;text-underline-offset:3px}
+code,pre{font-family:var(--mono)}
+p code,li code,dd code{font-size:.88em;color:#ffb3f8;overflow-wrap:anywhere}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.dim{color:var(--dim)}
+.band{padding:clamp(64px,9vw,148px) var(--pad);position:relative}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding:0 20px;border-radius:22px;border:0;background:var(--up);font-weight:500;font-size:15px;text-decoration:none;white-space:nowrap}
+.btn:hover{background:#37333a}.btn.main{background:#fff;color:#0c0a0c}.btn.main:hover{background:#e9e5e9}
+.pencil{display:grid;place-items:center;border:0;border-radius:50%;background:var(--mag);color:#fff;position:relative;box-shadow:inset 1px 1px .5px rgba(255,255,255,.55),inset -1px -1px .5px rgba(255,255,255,.3),0 6px 18px rgba(0,0,0,.35)}
+
+/* Opening: the headline with its own slice, and the app across the edge of the colour */
+.top{background:var(--hot);color:var(--deep);padding:0 var(--pad)}
+.top nav{display:flex;align-items:center;gap:26px;height:76px;font-size:15px}.top nav b{font-size:23px;letter-spacing:-.04em;margin-right:auto}
+.top nav a{text-decoration:none;padding-block:11px}.top nav a:hover{text-decoration:underline}
+h1{padding-top:clamp(34px,5vw,84px)}
+h1 em{font-style:normal;display:inline-block;position:relative;padding:0 .09em .05em;margin-inline:-.02em .02em;background:rgba(255,255,255,.3);box-shadow:0 0 0 3px var(--deep)}
+h1 em::before,h1 em::after{content:"";position:absolute;width:11px;height:11px;background:#fff;box-shadow:0 0 0 3px var(--deep)}h1 em::before{left:-6px;top:-6px}h1 em::after{right:-6px;bottom:-6px}
+.lead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:26px 60px;padding-block:clamp(30px,4vw,60px)}
+.lead p{font-size:clamp(17px,1.5vw,21px);line-height:1.45;max-width:35em;flex:1 1 320px}
+.lead div{display:flex;flex-wrap:wrap;gap:8px}.top .btn{background:var(--deep);color:#fff}.top .btn+.btn{background:rgba(25,0,23,.13);color:var(--deep)}
+
+.stage{position:relative;height:590px;overflow:hidden;background:linear-gradient(var(--hot) 0 330px,var(--bg) 330px);color:#17171a}
+.win{position:absolute;border-radius:12px;overflow:hidden;box-shadow:0 28px 60px -18px rgba(50,0,46,.65)}
+.bar{display:flex;align-items:center;gap:12px;height:36px;padding:0 13px;font-size:13px}
+.bar i{display:flex;gap:6px}.bar i::before,.bar i::after,.bar i b{content:"";width:10px;height:10px;border-radius:50%;background:#febc2e}.bar i::before{background:#ff5f57}.bar i::after{background:#28c840}
+.app{left:var(--pad);top:6px;width:70%;height:510px;background:#fff}
+.app .bar{background:#eeeef0;color:#5c5c63}
+.view{position:absolute;inset:36px 0 0;overflow:hidden;font-size:14px}
+.shop{display:flex;justify-content:space-between;padding:15px 24px;font-weight:600;border-bottom:1px solid #ececef}
+.shop span{font-weight:400;color:#6b6b72}
+.item{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:26px;padding:24px}
+.pic{border-radius:10px;background:#f3c74a;height:290px;overflow:hidden}.pic svg{display:block;width:100%;height:100%}
+.item h4{font-size:23px;line-height:1.15;margin:4px 0 8px;letter-spacing:-.02em}
+.item p{color:#5f5f66;line-height:1.45}
+.price{display:block;margin-top:14px;font-size:17px;font-weight:600}
+.buy{display:block;width:92px;text-align:center;margin-top:3px;padding:9px 0;border-radius:8px;background:#17171a;color:#fff;font-weight:500;transition:width .6s cubic-bezier(.3,1.2,.4,1),margin .6s cubic-bezier(.3,1.2,.4,1),padding .6s}
+.fixed .buy{width:100%;margin-top:18px;padding-block:12px}
+.view .pencil{position:absolute;left:14px;bottom:14px;width:44px;height:44px}
+.dot{position:absolute;right:1px;bottom:1px;width:11px;height:11px;border-radius:50%;background:var(--done);border:2px solid #fff}
+.shade{position:absolute;inset:0;background:rgba(0,0,0,.18);opacity:0;transition:opacity .2s}
+.box{position:absolute;border:1.5px solid var(--blue);background:rgba(10,132,255,.1);border-radius:2px;opacity:0}
+.glass{background:rgba(16,16,19,.86);color:#fff;border-radius:22px;box-shadow:inset 1px 1px 1px -.5px rgba(255,255,255,.4),inset 0 0 0 .5px rgba(255,255,255,.14),0 8px 24px rgba(0,0,0,.35)}
+.form{position:absolute;width:min(290px,88%);padding:13px 15px;font-size:14px;line-height:1.4;min-height:66px;opacity:0;transform:scale(.9);transform-origin:20% 0;transition:opacity .2s,transform .3s cubic-bezier(.3,1.3,.5,1)}
+.pill{position:absolute;left:68px;bottom:14px;height:44px;max-width:calc(100% - 84px);display:flex;align-items:center;gap:8px;padding:0 17px 0 14px;font-size:13px;white-space:nowrap;opacity:0;transform:scale(.5);transform-origin:-32px 50%;transition:opacity .2s,transform .4s cubic-bezier(.3,1.35,.5,1)}
+.pill span{overflow:hidden;text-overflow:ellipsis}.pill::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--c,var(--blue))}
+.on{opacity:1!important;transform:none!important}
+.cli{right:var(--pad);bottom:14px;width:40%;height:232px;background:#101012;color:#e9e9ec;border:1px solid #38383d}
+.cli .bar{color:#a3a3a9;border-bottom:1px solid #26262a}
+.cli ol{padding:13px 16px;font:13px/1.75 var(--mono)}
+.cli li{opacity:0;transition:opacity .25s;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cli li:not(:first-child)::before{content:"● ";color:var(--done)}.cli li:first-child{color:#a3a3a9}
+.cur{position:absolute;left:0;top:0;width:22px;height:22px;z-index:5;transform:translate(300px,480px);filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}
+.line{padding:26px var(--pad) 0;display:flex;gap:20px;align-items:start}
+.line ol{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.line li button{display:block;width:100%;min-height:58px;text-align:left;background:none;border:0;border-top:3px solid var(--line);padding:11px 6px 0 0;color:var(--dim);font-size:15px;font-weight:500;line-height:1.3}
+.line li button:hover{color:#fff}.line li button[aria-current]{color:#fff;border-color:var(--hot)}.line small{display:none}
+.line+p{padding:14px var(--pad) 0;color:var(--dim);min-height:40px}
+
+/* Describing against slicing */
+.say{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:40px clamp(32px,8vw,150px);align-items:center}
+.say ul{display:grid;gap:10px;margin-top:34px;color:var(--dim);font-size:18px}
+.say li:nth-child(even){padding-left:34px;color:#7f7980}
+.crop{height:clamp(300px,33vw,500px);background:#fff;color:#17171a;position:relative;overflow:hidden}
+.crop b{position:absolute;left:13%;top:29%;font-size:clamp(28px,3.6vw,54px);font-weight:600;letter-spacing:-.03em;line-height:1}
+.crop u{position:absolute;left:13%;top:46%;font-size:clamp(26px,3.2vw,48px);line-height:1;text-decoration:none;white-space:nowrap;background:#17171a;color:#fff;border-radius:.4em;padding:.6em 1em}
+.crop::after{content:"";position:absolute;left:9%;top:21%;width:62%;height:54%;border:3px solid var(--blue);background:rgba(10,132,255,.1)}
+.crop i{position:absolute;right:0;top:0;width:19%;height:100%;background:var(--sun)}
+.crop p{position:absolute;right:5%;bottom:7%;z-index:1;padding:14px 20px;font-size:clamp(15px,1.4vw,20px)}
+
+/* One slice, labelled */
+.spec{background:var(--sun);color:#1d1500}
+.spec h2{max-width:15ch}
+.spec section{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1fr);gap:30px clamp(24px,4vw,72px);align-items:center;margin-top:clamp(36px,5vw,76px)}
+.spec dl{display:grid;gap:26px}.spec div>dt,.spec dt{font-weight:500;margin:0;color:#6a4f00;font-size:15px}.spec dd{color:#1d1500;font:500 15px/1.5 var(--mono);overflow-wrap:anywhere;border-top:2px solid #1d1500;padding-top:8px;margin-top:6px}
+.spec figure{background:#fff;border:3px solid var(--blue);aspect-ratio:1.25;display:grid;align-content:center;justify-items:center;gap:.35em;font-size:clamp(30px,4vw,62px);letter-spacing:-.03em;line-height:1.1}
+.spec figure b{font-weight:600;width:4.9em}.spec figure span{width:4.9em;text-align:center;background:#17171a;color:#fff;border-radius:.3em;padding:.55em 0;font-size:.9em;width:5.4em}
+.spec>p{margin-top:clamp(28px,4vw,54px);max-width:62ch}
+
+/* Try it, and the note it makes */
+.try{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:40px clamp(32px,7vw,130px);align-items:center}
+.try p{margin:18px 0 24px;max-width:44ch;color:#cfc9d0}.try p.end{color:var(--dim);font-size:15px;margin-bottom:0}
+kbd{font:500 .9em var(--mono);background:var(--up);padding:2px 7px;border-radius:5px;white-space:nowrap}
+.note{position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.note:focus{outline:0}.note.wait .ln{opacity:0}
+.note.got{border-color:var(--hot)}.note.got #whose{background:var(--hot);color:var(--deep);border-radius:12px;padding:3px 11px}
+.ln{display:block;min-height:1.7em}.ln.yours{width:max-content;transform-origin:0 50%;background:var(--hot);border-radius:5px;margin-left:-8px;padding:0 8px;color:var(--deep)}.ln.yours *{color:var(--deep);font-weight:600}
+#fly{position:fixed;left:0;top:0;z-index:29;display:flex;align-items:center;overflow:hidden;pointer-events:none;border-radius:5px;color:var(--deep);font-family:var(--mono);font-weight:600;white-space:pre}
+.note .bar{height:46px;border-bottom:1px solid var(--line);color:var(--dim);padding-inline:18px;justify-content:space-between;font-family:var(--mono)}
+.note pre{padding:18px 20px;font-size:13px;line-height:1.7;overflow:auto;height:470px;color:#eeeaef}
+.k{color:#ff8df5}.s{color:#cfe6ff}
+
+/* Inspector */
+.insp{background:#fff;color:#17171a}
+.insp header{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px clamp(32px,7vw,130px);align-items:end;margin-bottom:clamp(32px,4vw,60px)}
+.insp header p{color:#4d4852;max-width:50ch}
+.lab{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr);border:1px solid #d9d5da}
+.see{min-height:270px;display:grid;place-items:center;position:relative;background:#f3c74a}
+.see>b{background:#17171a;color:#fff;font-weight:500}
+.see .pencil{position:absolute;left:14px;bottom:14px;width:44px;height:44px}
+.badge{position:absolute;right:-4px;top:-4px;min-width:20px;height:20px;border-radius:10px;background:#fff;color:#17171a;font:600 12px/20px var(--sans);text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.tray{position:absolute;left:68px;bottom:14px;height:44px;display:flex;align-items:center;gap:12px;padding:0 6px 0 16px;font-size:14px;white-space:nowrap}
+.tray[hidden]{display:none}.tray::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c)}.tray.new::before{display:none}.tray:not(.new){padding-right:16px}
+.tray button{position:relative;height:32px;border:0;border-radius:16px;padding:0 14px;background:#fff;color:#17171a;font:500 14px var(--sans);cursor:pointer}.tray button::after{content:"";position:absolute;inset:-6px}.tray button[hidden]{display:none}
+.sent b{display:block;font:600 14px/1.75 var(--sans);color:#17171a}
+.rules{align-self:center;padding:24px;font:14px/1.5 var(--mono)}
+.rules label{display:grid;grid-template-columns:minmax(0,1fr) 5.2em;align-items:center;column-gap:14px;padding-left:18px}
+.rules output{text-align:right;color:#a30b98;font-weight:500}
+.rules input{grid-column:1/-1;width:100%;height:32px;margin:0;accent-color:#d010c3}
+.sent{border-left:1px solid #d9d5da;padding:24px;font:14px/1.75 var(--mono);color:#4d4852;align-self:stretch;align-content:center;min-height:120px}
+.sent s{color:#85858c}
+
+/* iPhone */
+.ios{background:#1560e8;color:#fff;padding-bottom:0;display:grid;grid-template-columns:minmax(0,1fr) 290px minmax(0,1fr);gap:30px clamp(28px,5vw,90px);align-items:end}
+.ios h2{align-self:start}.ios>div:last-child{padding-bottom:clamp(40px,7vw,110px);display:grid;gap:16px;max-width:38ch}
+.phone{height:440px;border-radius:40px 40px 0 0;background:#fff;border:7px solid #3a3a3e;border-bottom:0;position:relative;color:#17171a;padding:66px 16px 0;font-size:14px;box-shadow:0 0 0 1px #5a5a60}
+.phone .glass{position:absolute;left:50%;top:12px;translate:-50% 0;white-space:nowrap;font-size:12px;padding:8px 14px;border-radius:18px;display:flex;gap:7px;align-items:center}
+.phone .glass::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--busy)}
+.phone strong{font-size:22px;letter-spacing:-.02em}
+.phone li{display:flex;justify-content:space-between;padding:12px 8px;border-bottom:1px solid #ececef}
+.phone li.cut{outline:2px solid var(--blue);background:rgba(10,132,255,.1)}
+.memo{position:absolute;left:8px;right:8px;bottom:12px;background:#1c1c1f;color:#fff;border-radius:18px;padding:13px 14px;line-height:1.35}
+.memo span{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:13px;color:#bdbdc3}
+.memo b{background:var(--blue);color:#fff;border-radius:14px;padding:4px 13px;font-weight:500}
+.rest{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:64px clamp(32px,8vw,150px)}
+.rest p{margin-top:16px;color:#cfc9d0;max-width:52ch}.rest pre{margin-top:26px}.rest h2{font-size:clamp(28px,3vw,44px)}
+.block{background:#1b181c;border-radius:8px;padding:17px 19px;font-size:13px;line-height:1.8;overflow-x:auto}
+.rest dl{margin-top:22px}.rest dl div{border-top:1px solid var(--line);padding:16px 0}
+dt{font-weight:600;margin-bottom:3px}dd{color:var(--dim)}
+
+/* Set up, by platform */
+.set{background:#fff;color:#17171a}
+.set>p{margin-top:16px;color:#4d4852;max-width:56ch;font-size:18px}
+.set section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:48px clamp(24px,3.6vw,64px);margin-top:clamp(36px,4.5vw,68px)}
+.set article{border-top:4px solid #17171a;padding-top:18px;display:flex;flex-direction:column}
+.set h3{font-size:clamp(25px,2.2vw,34px);letter-spacing:-.03em;font-weight:600;line-height:1.1}
+.set article>p{color:#5b5660;margin-top:6px;min-height:3.1em}
+.run{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#17171a;color:#fff;border-radius:10px;padding:6px 6px 6px 16px;font:500 15px var(--mono);margin:18px 0 8px;min-height:56px}
+.run .btn{padding-inline:15px}
+.set ol{counter-reset:n}.set li{counter-increment:n;position:relative;padding:14px 0 14px 34px;border-bottom:1px solid #dedae0;color:#3c3840}
+.set li::before{content:counter(n);position:absolute;left:4px;font-weight:600;color:#b8009f}
+.set li b{display:block;color:#17171a;font-weight:600}.set code{color:#a30b8d;font-size:.9em;overflow-wrap:anywhere}
+.set .soon{border-color:#b9b4bb}.set .soon .run{background:#f0edf1;color:#4d4852;font-family:var(--sans);padding:6px 16px}
+.set .soon li::before{content:"";width:8px;height:8px;border:2px solid #97919a;border-radius:50%;top:21px}
+.set small{display:block;margin-top:16px;font-size:14px;color:#5b5660}
+
+/* Close */
+.get{background:var(--hot);color:var(--deep)}
+.cmd{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin-top:26px;padding-block:20px;border-block:3px solid var(--deep);font:500 clamp(21px,4.3vw,66px)/1.2 var(--mono);letter-spacing:-.05em}
+.cmd .btn{font-family:var(--sans);letter-spacing:0;background:var(--deep);color:#fff;min-width:96px}
+.get p{margin-top:20px}
+footer{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-between;padding:32px var(--pad) 92px;color:var(--dim);font-size:15px}
+footer nav{display:flex;gap:22px}
+
+/* The working pencil */
+#pen{position:fixed;left:max(14px,env(safe-area-inset-left,0px));bottom:14px;width:48px;height:48px;z-index:20;transition:scale .2s cubic-bezier(.3,1.3,.5,1)}#pen:active{scale:1.06}
+#cover{position:fixed;inset:0;z-index:30;cursor:crosshair;background:rgba(0,0,0,.25);touch-action:none}
+#cut{position:fixed;z-index:31;border:1.5px solid var(--blue);background:rgba(10,132,255,.12);pointer-events:none}
+#ask{background:rgba(16,16,19,.97);position:fixed;z-index:32;width:min(320px,calc(100vw - 28px));padding:14px 14px 12px 16px}
+#ask textarea{display:block;width:100%;height:50px;border:0;background:none;color:#fff;font:16px/1.4 var(--sans);resize:none;outline:0}
+#ask div{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}#ask .btn{min-height:44px}
+#told{position:fixed;z-index:20;left:74px;bottom:16px;height:44px;border:0;padding:0 18px;font-size:14px}
+[hidden]{display:none!important}
+
+@media(min-width:1700px){.stage{height:760px;background:linear-gradient(var(--hot) 0 430px,var(--bg) 430px)}.app{height:680px}.pic{height:450px}.view{font-size:18px}.item{padding:34px;gap:40px}.item h4{font-size:36px}.price{font-size:23px}.buy{width:132px}.cli{height:290px}.cli ol{font-size:16px}}
+@media(max-width:1000px){.set section{grid-template-columns:repeat(2,minmax(0,1fr))}.set .soon{grid-column:span 2}.set article>p{min-height:0}.app{width:76%}.item p{display:none}.line{flex-wrap:wrap}.lab{grid-template-columns:repeat(2,minmax(0,1fr))}.see{grid-column:span 2;min-height:210px}.spec section{grid-template-columns:repeat(2,minmax(0,1fr))}.spec figure{grid-column:span 2;order:-1;aspect-ratio:2.2}.ios{grid-template-columns:minmax(0,1fr) 270px}.ios h2{grid-column:span 2}.ios .phone{order:2}.line li button{font-size:14px}}
+@media(max-width:680px){h1{font-size:clamp(38px,12.4vw,80px)}
+.say,.try,.insp header,.rest,.set section,.ios{grid-template-columns:minmax(0,1fr)}
+.set .soon{grid-column:auto}.top nav{gap:18px}.top nav a:nth-of-type(-n+2){display:none}
+.stage{height:680px}.app{width:calc(100% - 2*var(--pad));height:430px}.cli{left:var(--pad);width:auto;bottom:10px;height:216px}
+.item{grid-template-columns:minmax(0,1fr);gap:10px;padding:12px 18px}.pic{height:92px}.price{margin-top:4px}
+.line ol{flex:none;width:100%}.line li button{font-size:0;min-height:44px}
+.lab{grid-template-columns:minmax(0,1fr)}.see{grid-column:auto}.sent{border-left:0;border-top:1px solid #d9d5da}
+.ios{justify-items:center}.ios h2{grid-column:auto;justify-self:start}.ios>div:last-child{padding:0;order:0}.phone{width:280px;order:3}
+.try .note{order:2}.note pre{height:360px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}html{scroll-behavior:auto}.cur{display:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="p" viewBox="0 0 24 24"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol></svg>
+<main>
+<header>
+  <div class="top">
+    <nav aria-label="Page"><b>taglio</b><a href="#try">Try it</a><a href="#note">The note</a><a href="#setup">Set up</a><a href="https://github.com/hankatt/taglio">GitHub</a></nav>
+    <h1>Point at <em>it.</em><br>Claude changes it.</h1>
+    <div class="lead"><p>taglio puts a pencil in your running app. Slice the part you mean, write a note, and Claude Code makes the change in your code. For web and iOS.</p>
+      <div><a class="btn" href="#setup">Set it up</a><button class="btn" data-slice><svg width="17" height="17" aria-hidden="true"><use href="#p"/></svg>Slice this page</button></div></div>
+  </div>
+  <section class="stage" id="stage" aria-label="Animated example: a button is sliced, described in a note and changed in the code">
+  <div class="win app"><div class="bar"><i><b></b></i>localhost:5173</div>
+    <div class="view" id="view">
+      <div class="shop">Kiln &amp; Co <span>Cups &nbsp; Bowls &nbsp; Bag (1)</span></div>
+      <div class="item">
+        <div class="pic"><svg viewBox="0 0 240 236" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#e3ae25" d="M0 168h240v68H0z"/><path fill="#c08e12" d="M70 188h150l20 22v12H92z"/><path fill="none" stroke="#1f56c9" stroke-width="15" d="M160 98c44-8 48 62-4 58"/><path fill="#2f6cf0" d="M66 76h98l-8 104c-1 10-8 14-16 14H90c-8 0-15-4-16-14z"/><path fill="#1f56c9" d="M130 76h34l-8 104c-1 10-8 14-16 14h-20c10-30 12-70 10-118z"/><ellipse cx="115" cy="76" rx="49" ry="12" fill="#8fb3ff"/><ellipse cx="115" cy="78" rx="41" ry="8.5" fill="#3b2417"/><path fill="#7ea6ff" d="M77 96h9l6 80h-8z"/></svg></div>
+        <div><h4>Harbour cup</h4><p>Stoneware, glazed by hand. Holds 30 cl.</p><div id="spot"><span class="price">€28</span><span class="buy">Add to bag</span></div></div>
+      </div>
+      <div class="shade" id="shade"></div><div class="box" id="box"></div>
+      <div class="glass form" id="form"></div>
+      <div class="glass pill" id="pill"><span></span></div>
+      <span class="pencil" id="pen2"><svg width="20" height="20" aria-hidden="true"><use href="#p"/></svg><i class="dot"></i></span>
+    </div>
+  </div>
+  <div class="win cli"><div class="bar"><i><b></b></i>Claude Code</div><ol id="cli"><li>&gt; /taglio</li><li>Note: Full width, and more air above it</li><li>Read src/ProductCard.jsx</li><li>Update src/ProductCard.jsx</li><li>Button is full width now</li></ol></div>
+  <svg class="cur" id="cur" viewBox="0 0 22 22" aria-hidden="true"><path d="M4 2l14 9-6.2 1.200L8.5 18z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
+  </section>
+  <div class="line"><ol id="steps"></ol><button class="btn" id="play">Pause</button></div><p id="what"></p>
+</header>
+
+<section class="band say">
+  <div><h2>Stop explaining which button.</h2>
+    <ul><li>"Make the button wider."</li><li>"Which button?"</li><li>"On the product page, under the price."</li><li>"Three components have a price. Which one?"</li></ul></div>
+  <div class="crop" role="img" aria-label="A price and a button, sliced, with the note Full width, and more air above it"><i></i><b>€28</b><u>Add to bag</u><p class="glass">Full width, and more air above it</p></div>
+</section>
+
+<section class="band set" id="setup">
+  <h2>Set it up in your project.</h2>
+  <p>One command, run once per project. It finds your framework, adds taglio to the development build and gives Claude Code the /taglio command.</p>
+  <section>
+    <article><h3>Web</h3><p>Vite, Next.js, Create React App or plain HTML. Run this in the project's folder.</p>
+      <div class="run"><span>npx @taglio/cli init</span><button class="btn" data-copy>Copy</button></div>
+      <ol><li><b>Start your dev server</b>Open the app. The pencil is in the bottom left corner.</li><li><b>Type <code>/taglio</code> in Claude Code</b>Open it in the same folder. The dot on the pencil turns green.</li><li><b>Press the pencil and slice</b>Write the note and press Enter.</li></ol>
+      <small>Needs Node 18 or later. Slicing takes a mouse or trackpad for now.</small></article>
+    <article><h3>iOS</h3><p>SwiftUI or UIKit. Run this in the folder with your .xcodeproj.</p>
+      <div class="run"><span>npx @taglio/cli init</span><button class="btn" data-copy>Copy</button></div>
+      <ol><li><b>Run the app from Xcode</b>In the simulator or on your iPhone, over the cable or Wi-Fi.</li><li><b>Type <code>/taglio</code> in Claude Code</b>Open it in the same folder.</li><li><b>Hold three fingers on the screen</b>Or shake the phone. Slice, write the note and press Send.</li></ol>
+      <small>Needs Node 18 or later. init adds the Swift package and starts it inside <code>#if DEBUG</code>.</small></article>
+    <article class="soon"><h3>Android</h3><p>Views and Jetpack Compose. There's nothing to install yet.</p>
+      <div class="run">Not available yet</div>
+      <ol><li><b>Planned setup</b>One debug-only Gradle dependency, with no code to add. Release builds won't include it.</li><li><b>Planned use</b>Slice in the app itself, on the emulator or a phone connected by USB.</li></ol>
+      <small><a href="https://github.com/hankatt/taglio/blob/main/docs/native.md">Read the Android plan</a></small></article>
+  </section>
+</section>
+
+<section class="band spec">
+  <h2>One slice tells Claude where to look.</h2>
+  <section>
+    <dl><div><dt>Component</dt><dd>ProductCard</dd></div><div><dt>Source file</dt><dd>src/ProductCard.jsx</dd></div><div><dt>Selector</dt><dd>div.details &gt; button.buy</dd></div></dl>
+    <figure role="img" aria-label="Close-up of the sliced price and button"><b>€28</b><span>Add to bag</span></figure>
+    <dl><div><dt>Computed style</dt><dd>500 14px Geist, padding 9px</dd></div><div><dt>Failed just before</dt><dd>502 /api/stock</dd></div><div><dt>Branch and commit</dt><dd>product-page, 4be1f07</dd></div></dl>
+  </section>
+  <p>Each note also has two pictures: the slice, and the whole window with the slice outlined. Components and files come from development builds of React, Vue and Svelte.</p>
+</section>
+
+<section class="band try" id="try">
+  <div class="note" id="note" role="region" aria-label="The note" tabindex="-1"><div class="bar"><span id="fname">.taglio/example.json</span><span id="whose">Example, shortened</span></div><pre id="json" tabindex="0" aria-label="The note as JSON"></pre></div>
+  <div><h2>Slice this page.</h2>
+    <p>Press the pencil, then drag round anything here, or click one element. Write a note, press Enter, and read what Claude would get.</p>
+    <button class="btn main" data-slice><svg width="17" height="17" aria-hidden="true"><use href="#p"/></svg>Start slicing</button>
+    <p class="end"><kbd>Alt+Shift+S</kbd> works too, and <kbd>Esc</kbd> cancels. This demo sends nothing. The note only appears here.</p></div>
+</section>
+
+<section class="band insp">
+  <header><h2>Tune it in the inspector. Send the values.</h2>
+    <p>Change CSS in your browser's Styles panel as you always do. The pencil counts the changes. Press Send, and Claude Code writes them to your code. If a token or utility class sets the value, Claude changes it there.</p></header>
+  <div class="lab">
+    <div class="see"><b id="sample">Add to bag</b><span class="pencil"><svg width="20" height="20" aria-hidden="true"><use href="#p"/></svg><i class="badge" id="badge" style="font-style:normal"></i></span><div class="glass tray new" id="tray"><span id="tell" role="status">Style changes</span><button id="post">Send</button></div></div>
+    <div class="rules">.buy {
+      <label for="r0">border-radius <output id="o0"></output><input type="range" id="r0" min="0" max="28" value="20"></label>
+      <label for="r1">padding-inline <output id="o1"></output><input type="range" id="r1" min="8" max="64" value="40"></label>
+    }</div>
+    <div class="sent" id="sent" aria-live="polite"></div>
+  </div>
+</section>
+
+<section class="band ios">
+  <h2>On iPhone, hold three fingers down.</h2>
+  <div class="phone" role="img" aria-label="An iPhone app with one list row sliced and a note addressed to Claude"><span class="glass">Processing</span><strong>Orders</strong><ul><li>Harbour cup <span>€28</span></li><li class="cut">Tide bowl <span>€34</span></li><li>Pebble plate <span>€22</span></li></ul><div class="memo">Show the delivery date under the name<span>To Claude <b>Send</b></span></div></div>
+  <div><p>SwiftUI or UIKit, in the simulator or on a real phone. The screen freezes, you slice it and write the note.</p>
+    <p>Notes carry accessibility labels, identifiers and the view controllers up to that screen.</p>
+    <p>The app never opens a network connection. Your Mac collects notes over the connection Xcode installs the app with.</p></div>
+</section>
+
+<section class="band rest">
+  <div><h2>It stays on your machine.</h2>
+    <dl>
+      <div><dt>Development builds only</dt><dd>The pencil never ships. An iOS release build gets an empty module.</dd></div>
+      <div><dt>Local pages only</dt><dd>The web watch listens on <code>127.0.0.1</code>. Other sites get a 403 unless you list them.</dd></div>
+      <div><dt>Plain files</dt><dd>Notes are JSON and pictures in <code>.taglio/</code>, which git ignores. taglio itself sends nothing over the internet. Claude Code reads them like other project files.</dd></div>
+      <div><dt>Claude asks first</dt><dd><code>/taglio</code> tells Claude to ask before anything beyond changing the app, like deleting files, pushing or deploying.</dd></div>
+    </dl></div>
+  <div><h2>Not for now? File it.</h2>
+    <p>Name a command and taglio runs it for each note. The Linear recipe files an issue with the screenshot, the elements, the errors and the full note.</p>
+    <p>On iOS, a menu beside the note sends it to Claude or to Linear.</p>
+    <pre class="block" tabindex="0">// .taglio/config.json
+{ "onNote": "LINEAR_TEAM=ENG node
+  node_modules/@taglio/cli/docs/recipes/linear.mjs" }</pre></div>
+</section>
+
+<section class="band get">
+  <h2>Try it on the app you have open.</h2>
+  <div class="cmd"><span>npx @taglio/cli init</span><button class="btn" data-copy>Copy</button></div>
+  <p>For web and iOS projects. <a href="#setup">See the steps</a></p>
+</section>
+</main>
+<footer><span>taglio is free and open source, under the MIT license. The shop in the examples is made up.</span><nav><a href="https://github.com/hankatt/taglio">GitHub</a><a href="https://www.npmjs.com/package/@taglio/cli">npm</a></nav></footer>
+
+<button class="pencil" id="pen" data-slice aria-label="Slice this page" title="Slice this page"><svg width="21" height="21" aria-hidden="true"><use href="#p"/></svg></button>
+<button class="glass" id="told" hidden>See your note</button>
+
+<script>
+{
+const $ = (id) => document.getElementById(id)
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// ---- The walkthrough. Each step sets the whole picture, so any can be shown first.
+const NOTE = 'Full width, and more air above it'
+const STEPS = [
+  ['Press the pencil', 'It sits in the corner of your app in development.', 1500],
+  ['Slice what you mean', 'Drag round it, or click one element.', 1900],
+  ['Write a note', 'Say what should change, in your own words.', 2600],
+  ['Your terminal gets it', 'With a picture and the elements in the slice.', 2000],
+  ['Claude finds the code', 'The note names the component and its file.', 2200],
+  ['The app updates', 'Your dev server reloads the change.', 2200],
+  ['Done', 'The pencil tells you, so you never leave the app.', 4200],
+]
+$('steps').innerHTML = STEPS.map(([a, b], i) => `<li><button data-i="${i}">${a}<small>${b}</small></button></li>`).join('')
+const stage = $('stage'), view = $('view'), box = $('box'), form = $('form'), pill = $('pill'), cur = $('cur')
+let step = 0, playing = !still, visible = true, clock = 0, typing = 0, at = [300, 480]
+
+const inside = (el, root) => {
+  const a = el.getBoundingClientRect(), b = root.getBoundingClientRect()
+  return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }
+}
+const move = (x, y, ms, delay = 0) => {
+  const from = at
+  at = [x, y]
+  const to = `translate(${x}px,${y}px)`
+  if (!still) cur.animate([{ transform: `translate(${from[0]}px,${from[1]}px)` }, { transform: to }], { duration: ms, delay, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'backwards' })
+  cur.style.transform = to
+}
+function show(n) {
+  step = n
+  clearInterval(typing)
+  document.querySelectorAll('#steps button').forEach((b, i) => i === n ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'))
+  $('what').textContent = STEPS[n][0] + '. ' + STEPS[n][1]
+  view.classList.toggle('fixed', n >= 5)
+  $('shade').classList.toggle('on', n === 1 || n === 2)
+  box.classList.toggle('on', n === 1 || n === 2)
+  form.classList.toggle('on', n === 2)
+  pill.classList.toggle('on', n >= 3)
+  const [label, text, colour] = n < 4 ? ['Sent', NOTE, 'var(--blue)'] : n < 6 ? ['Processing', NOTE, 'var(--busy)'] : ['Done', 'Button is full width now', 'var(--done)']
+  pill.style.setProperty('--c', colour)
+  pill.firstElementChild.innerHTML = `<b>${label}</b>&ensp;${text}`
+  document.querySelectorAll('#cli li').forEach((li, i) => li.classList.toggle('on', i === 0 || n >= i + 2))
+
+  const v = inside(view, stage), s = inside($('spot'), view)
+  if (n === 0) {
+    const p = inside($('pen2'), stage)
+    move(p.x + 20, p.y + 22, 1000)
+    if (!still) $('pen2').animate([{ scale: 1 }, { scale: 1.12 }, { scale: 1 }], { duration: 320, delay: 1050 })
+  }
+  if (n === 1 || n === 2) {
+    const r = { x: s.x - 9, y: s.y + 4, w: Math.min(s.w, 170) + 14, h: s.h + 6 }
+    Object.assign(box.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' })
+    form.style.left = Math.max(10, Math.min(r.x, v.w - form.offsetWidth - 10)) + 'px'
+    form.style.top = r.y + r.h + 10 + 'px'
+    if (n === 1) {
+      move(v.x + r.x, v.y + r.y, 600)
+      if (!still) box.animate([{ width: 0, height: 0, opacity: 0 }, { width: 0, height: 0, opacity: 1, offset: .01 }, { width: r.w + 'px', height: r.h + 'px', opacity: 1 }], { duration: 850, delay: 700, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'backwards' })
+      setTimeout(() => step === 1 && move(v.x + r.x + r.w, v.y + r.y + r.h, 850), still ? 0 : 700)
+    } else {
+      let i = still ? NOTE.length : 0
+      form.textContent = NOTE.slice(0, i)
+      typing = setInterval(() => { form.textContent = NOTE.slice(0, ++i); if (i >= NOTE.length) clearInterval(typing) }, 48)
+    }
+  }
+  if (n === 3) move(v.x + v.w * .62, v.y + v.h * .9, 900)
+  clearTimeout(clock)
+  if (playing && visible) clock = setTimeout(() => show((step + 1) % STEPS.length), STEPS[n][2])
+}
+const setPlaying = (on) => { playing = on; $('play').textContent = on ? 'Pause' : 'Play' }
+$('steps').onclick = (e) => { const b = e.target.closest('button'); if (b) { setPlaying(false); show(+b.dataset.i) } }
+$('play').onclick = () => { setPlaying(!playing); playing ? show((step + 1) % STEPS.length) : clearTimeout(clock) }
+setPlaying(playing)
+show(still ? STEPS.length - 1 : 0)
+const seen = new IntersectionObserver(([e]) => { if (e.isIntersecting === visible) return; visible = e.isIntersecting; visible && playing ? show(step) : clearTimeout(clock) })
+seen.observe(stage)
+
+// ---- A note as JSON, coloured. Everything is escaped before it becomes markup.
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
+const paint = (note) => {
+  $('json').innerHTML = esc(JSON.stringify(note, null, 2)).replace(/"(?:\\.|[^"\\])*"(\s*:)?/g, (m, colon) => `<span class="${colon ? 'k' : 's'}">${m}</span>`)
+    .split('\n').map((l) => `<span class="ln">${l}\n</span>`).join('')
+  $('json').scrollTop = 0
+}
+paint({
+  note: NOTE, url: '/cups/harbour',
+  rect: { x: 412, y: 236, width: 184, height: 82 },
+  elements: [{
+    selector: 'main > article.product > div.details > button.buy', text: 'Add to bag',
+    component: { names: ['ProductCard', 'ProductPage', 'App'], file: 'src/ProductCard.jsx' },
+    style: { color: 'rgb(255, 255, 255)', background: 'rgb(23, 23, 26)', margin: '3px 0px 0px', padding: '9px 14px' },
+  }],
+  errors: [], failedRequests: [{ url: '/api/stock', status: 502, type: 'fetch', secondsBefore: 4 }],
+  git: { branch: 'product-page', commit: '4be1f07', changed: 2 },
+})
+
+// ---- A new note arrives: the slice shrinks into the note's own line, which bounces as the rest rises in.
+let flight = 0
+// A panel taller than the window goes to the top, so the note's own line is always in view.
+const tall = () => $('note').offsetHeight > innerHeight - 32
+const toNote = () => $('note').scrollIntoView({ block: tall() ? 'start' : 'center' })
+const mix = (a, b, t) => a + (b - a) * t
+function deliver(note, r) {
+  const mine = ++flight, panel = $('note')
+  $('fly')?.remove()
+  paint(note)
+  const lines = [...document.querySelectorAll('.ln')], line = lines[1]
+  line.classList.add('yours')
+  panel.classList.toggle('wait', !still)
+  const land = () => {
+    panel.classList.remove('wait')
+    panel.classList.add('got')
+    $('fname').textContent = '.taglio/yours.json'
+    $('whose').textContent = 'Your slice'
+  }
+  toNote()
+  panel.focus({ preventScroll: true })
+  if (still) return land()
+
+  const fly = document.createElement('div')
+  fly.id = 'fly'
+  fly.setAttribute('aria-hidden', 'true')
+  fly.textContent = note.note
+  document.body.append(fly)
+  const began = performance.now()
+  let last = null, calm = 0
+  const frame = (now) => {
+    if (mine !== flight) return
+    const t = Math.min(1, Math.max(0, now - began) / 850), e = t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2
+    const b = panel.getBoundingClientRect(), l = line.getBoundingClientRect(), words = line.querySelector('.s').getBoundingClientRect()
+    calm = last !== null && Math.abs(b.top - last) < .5 ? calm + 1 : 0
+    last = b.top
+    // The page may still be scrolling, so aim for where the line will stop.
+    const top = (tall() ? 16 : (innerHeight - b.height) / 2) + l.top - b.top
+    const y = mix(r.y, top, e) - Math.sin(Math.PI * e) * 40
+    Object.assign(fly.style, {
+      width: mix(r.width, Math.min(l.width, b.right - l.left), e) + 'px', height: mix(r.height, l.height, e) + 'px',
+      transform: `translate(${mix(r.x, l.left, e)}px,${y}px)`,
+      background: `rgba(251,42,238,${mix(.5, 1, Math.min(1, e * 2))})`,
+      fontSize: mix(16, 13, e) + 'px', paddingLeft: mix(12, words.left - l.left + 8, e) + 'px',
+    })
+    if (t < 1 || (calm < 5 && now - began < 3000)) return requestAnimationFrame(frame)
+    fly.remove()
+    land()
+    line.animate([{ scale: 1 }, { scale: 1.22, offset: .3 }, { scale: .94, offset: .55 }, { scale: 1.05, offset: .77 }, { scale: 1 }], { duration: 750, easing: 'ease-out' })
+    lines.forEach((l, i) => l !== line && l.animate([{ opacity: 0, translate: '0 12px' }, { opacity: 1, translate: '0 -2px', offset: .65 }, { opacity: 1, translate: '0 0' }], { duration: 460, delay: 120 + Math.min(i, 26) * 30, easing: 'ease-out', fill: 'backwards' }))
+  }
+  requestAnimationFrame(frame)
+}
+
+// ---- The working pencil: a small copy of what the overlay does.
+const path = (el) => {
+  const out = []
+  for (let n = el; n && n !== document.body && out.length < 4; n = n.parentElement)
+    out.unshift(n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') + [...n.classList].slice(0, 4).map((c) => '.' + c).join(''))
+  return out.join(' > ')
+}
+const describe = (el) => {
+  const s = getComputedStyle(el)
+  return { selector: path(el), text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+    style: { font: `${s.fontWeight} ${s.fontSize}/${s.lineHeight} ${s.fontFamily.split(',')[0]}`, color: s.color, background: s.backgroundColor, margin: s.margin, padding: s.padding } }
+}
+const under = (r) => {
+  const found = new Set()
+  for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) {
+    const el = document.elementFromPoint(r.x + r.width * (j + .5) / 7, r.y + r.height * (i + .5) / 7)
+    if (el && !el.closest('#pen,#told') && el !== document.documentElement && el !== document.body) found.add(el.closest('svg') || el)
+  }
+  return [...found].slice(0, 16)
+}
+let stop = null
+function slice() {
+  if (stop) return
+  const back = document.activeElement
+  const add = (tag, id) => { const el = document.createElement(tag); el.id = id; document.body.append(el); return el }
+  const cover = add('div', 'cover'), cut = add('div', 'cut')
+  let from = null, ask = null
+  cut.hidden = true
+  const key = (e) => { if (e.key === 'Escape') stop() }
+  const scrolled = () => { if (from) stop() }
+  addEventListener('keydown', key)
+  addEventListener('scroll', scrolled, { passive: true })
+  stop = () => {
+    cover.remove(); cut.remove(); ask?.remove()
+    removeEventListener('keydown', key); removeEventListener('scroll', scrolled)
+    stop = null
+    back?.focus?.({ preventScroll: true })
+  }
+  const place = (r) => { cut.hidden = false; Object.assign(cut.style, { left: r.x + 'px', top: r.y + 'px', width: r.width + 'px', height: r.height + 'px' }) }
+  const span = (e) => ({ x: Math.min(from.x, e.clientX), y: Math.min(from.y, e.clientY), width: Math.abs(e.clientX - from.x), height: Math.abs(e.clientY - from.y) })
+  cover.onpointerdown = (e) => { if (!ask) { from = { x: e.clientX, y: e.clientY }; cover.setPointerCapture(e.pointerId) } }
+  cover.onpointermove = (e) => { if (from && !ask) place(span(e)) }
+  cover.onpointercancel = () => stop()
+  cover.onpointerup = (e) => {
+    if (!from || ask) return
+    let r = span(e), picked
+    cover.style.pointerEvents = 'none'
+    if (r.width < 6 && r.height < 6) {
+      const el = document.elementFromPoint(e.clientX, e.clientY)
+      if (!el || el === document.documentElement || el === document.body) return stop()
+      const b = el.getBoundingClientRect()
+      r = { x: b.x, y: b.y, width: b.width, height: b.height }
+      picked = [el]
+    } else picked = under(r)
+    cover.style.pointerEvents = ''
+    place(r)
+    ask = add('form', 'ask')
+    ask.className = 'glass'
+    ask.innerHTML = '<textarea id="words" aria-label="Your note" placeholder="What should change? Enter sends."></textarea><div><button type="button" class="btn">Cancel</button><button class="btn main">Send</button></div>'
+    ask.style.left = Math.max(14, Math.min(r.x, innerWidth - ask.offsetWidth - 14)) + 'px'
+    ask.style.top = Math.max(14, Math.min(r.y + r.height + 10, innerHeight - ask.offsetHeight - 14)) + 'px'
+    const words = ask.querySelector('textarea')
+    words.focus({ preventScroll: true })
+    ask.querySelector('[type=button]').onclick = () => stop()
+    words.onkeydown = (k) => { if (k.key === 'Enter' && !k.shiftKey && !k.isComposing) { k.preventDefault(); ask.requestSubmit() } }
+    ask.onsubmit = (s) => {
+      s.preventDefault()
+      const round = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v)]))
+      const note = { note: words.value.trim(), title: document.title, viewport: { width: innerWidth, height: innerHeight, scrollY: Math.round(scrollY) }, rect: round(r), elements: picked.map(describe) }
+      stop()
+      deliver(note, r)
+    }
+  }
+}
+document.querySelectorAll('[data-slice]').forEach((b) => b.addEventListener('click', slice))
+addEventListener('keydown', (e) => { if (e.altKey && e.shiftKey && e.code === 'KeyS') { e.preventDefault(); slice() } })
+// "See your note" shows only once there is a note and it's out of view.
+$('told').onclick = toNote
+new IntersectionObserver(([e]) => { $('told').hidden = e.isIntersecting || !$('note').classList.contains('got') }).observe($('note'))
+
+// ---- The inspector: two values, and what would be sent.
+const RULES = [['border-radius', 8], ['padding-inline', 24]]
+let sending = 0
+const list = (changed) => 'src/product.css<br>.buy<br>' + changed.map(([p, was, is]) => `${p}: <s>${was}px</s> ${is}px`).join('<br>')
+const edits = () => RULES.map(([p, was], i) => [p, was, +$('r' + i).value]).filter(([, was, is]) => was !== is)
+const pop = (el, from) => still || el.animate([{ scale: from, opacity: from < .9 ? 0 : 1 }, { scale: 1.08, opacity: 1, offset: .5 }, { scale: .98, offset: .75 }, { scale: 1 }], { duration: 420, easing: 'ease-out' })
+const tray = (text, colour) => {
+  const box = $('tray'), was = box.hidden || $('tell').textContent !== text
+  box.hidden = !text
+  box.classList.toggle('new', !colour)
+  $('post').hidden = !!colour
+  box.style.setProperty('--c', colour || '')
+  $('tell').textContent = text
+  if (text && was) pop(box, .8)
+}
+const tune = () => {
+  RULES.forEach((_, i) => { $('o' + i).textContent = $('r' + i).value + 'px' })
+  Object.assign($('sample').style, { borderRadius: $('r0').value + 'px', padding: `11px ${$('r1').value}px` })
+  const changed = edits(), n = changed.length
+  if (n) { clearTimeout(sending); sending = 0 }
+  if ($('badge').textContent !== String(n || '')) { $('badge').textContent = n || ''; if (n) pop($('badge').parentElement, .94) }
+  $('badge').hidden = !n
+  if (!sending) tray(n ? (n === 1 ? 'Style change' : 'Style changes') : '')
+  $('sent').innerHTML = n ? '<b>Ready to send</b>' + list(changed) : '<b>No changes</b>Move a slider.'
+}
+// Send, as the overlay does it: the count goes, and the pill follows the note.
+$('post').onclick = () => {
+  const changed = edits()
+  RULES.forEach((rule, i) => { rule[1] = +$('r' + i).value })
+  sending = 1
+  tune()
+  const say = (pill, colour, head) => { tray(pill, colour); $('sent').innerHTML = `<b>${head}</b>` + list(changed) }
+  say('Sent', 'var(--blue)', 'Sent to Claude Code')
+  sending = setTimeout(() => {
+    say('Processing', 'var(--busy)', 'Claude Code is writing')
+    sending = setTimeout(() => {
+      say('Done', 'var(--done)', 'Written to your code')
+      sending = setTimeout(() => { sending = 0; tray('') }, 3500)
+    }, 1500)
+  }, 1000)
+}
+RULES.forEach((_, i) => $('r' + i).addEventListener('input', tune))
+tune()
+
+document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText('npx @taglio/cli init'); b.textContent = 'Copied' }
+  catch { b.textContent = 'Select it' }
+  setTimeout(() => { b.textContent = 'Copy' }, 1800)
+}))
+}
+</script>
+</body>
+</html>
