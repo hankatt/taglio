@@ -159,6 +159,31 @@ For a page you don't build, `taglio watch` also serves the overlay as a script:
 <script type="module" src="http://localhost:4519/overlay.js"></script>
 ```
 
+## On your phone
+
+A phone on the same Wi-Fi can open your dev server and send notes from there. It's off until you turn
+it on, with `npx taglio watch --lan` or for every watch in `.taglio/config.json`:
+
+```json
+{ "lan": true }
+```
+
+1. Start your dev server so the phone can reach it. Vite needs `vite --host`. Next.js and Create React
+   App listen on the Wi-Fi already. If the page is refused or half works there, list the address in
+   Vite's `server.allowedHosts` or Next.js's `allowedDevOrigins`.
+2. Open the app on the phone at the address the watch prints, like `http://my-mac.local`, with your dev
+   server's port. The `.local` name stays the same when the Mac's IP address changes. Some Android
+   phones don't know such names, so use the IP address there.
+3. Tap Pair in the page and type the six digit code that your terminal or Claude Code shows.
+
+A phone stays paired for 30 days at that address. If you open the page at another one, it pairs again.
+`npx taglio devices` lists the paired devices, and `npx taglio devices remove <id>` or `remove all`
+ends their access at once.
+
+If macOS asks whether `node` may accept incoming connections, allow it. `mount()` finds the watch by
+itself. A page that loads `overlay.js` with a script tag needs the same host in the tag as in the page's own
+address, instead of `localhost`.
+
 ## Several projects at once
 
 Each project gets its own port from its name, between 4520 and 4999, and `init` saves it in
@@ -167,13 +192,26 @@ change `taglio.port` and the port in the `mount()` call.
 
 ## Security
 
-A note becomes an instruction to Claude, so `taglio watch` listens on 127.0.0.1 only and takes notes
+A note becomes an instruction to Claude, so `taglio watch` listens on 127.0.0.1 unless you turn on `lan`, and there it takes notes
 only from pages on localhost. Notes from any other website get a 403. To allow another address,
 like a staging site, list it in `.taglio/config.json`:
 
 ```json
 { "origins": ["https://staging.example.com"] }
 ```
+
+With `lan` on, it also listens on this computer's private Wi-Fi and wired addresses. It leaves out the VPNs and
+virtual machines it knows by the name of their network interface:
+
+- It drops connections from outside that network before reading anything.
+- A device has to pair. The code works once, for 5 minutes, from the address that asked for it. Five
+  wrong tries end a code, and ten in an hour keep that device from pairing.
+- Each device gets a random 256-bit key, and `.taglio/devices.json` keeps only its SHA-256 hash.
+- Only pages this computer serves, or those in `origins`, can use the key.
+
+The traffic is plain HTTP, like the dev server's own page. Someone who can read or change traffic on
+the network could copy a key and send notes with it, so use `lan` at home or at work and not on a
+public Wi-Fi.
 
 Notes from an iOS app come only from a simulator on this Mac, or from an iPhone that trusts this Mac
 for development, through `xcrun devicectl`. The iOS app itself opens no network connection.
@@ -186,7 +224,6 @@ beyond changing the app, like deleting files, pushing or deploying.
 - modern-screenshot draws the picture from the page's HTML and CSS, so effects like backdrop blur
   can look slightly different from the screen. The element details are always exact.
 - A page with a strict Content Security Policy may block the connection to localhost.
-- The slice works with a mouse or trackpad. Touch isn't supported yet.
 
 ## Android
 

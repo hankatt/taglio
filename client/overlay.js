@@ -39,7 +39,16 @@ const MAGENTA = '#f0f'
 const Z = 2147483000
 const FONT = '-apple-system, system-ui, sans-serif'
 
+// Opened at one of the computer's own addresses, as on a phone on the same
+// Wi-Fi, the page has the watch at that address too. There `localhost` is the
+// phone.
+const NEARBY = /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.[\d.]+$|\.local$/
+const watchAt = (port) => `http://${NEARBY.test(window.location.hostname) ? window.location.hostname : 'localhost'}:${port}`
+
 let SERVER = 'http://localhost:4519'
+// The other place to look. On the computer itself, the page can be at its own
+// address while the watch listens on localhost only.
+let ELSEWHERE = null
 let KEY = 'taglio:4519'
 
 const css = (el, styles) => Object.assign(el.style, styles)
@@ -736,17 +745,47 @@ const newKey = () => {
 // The connection to `taglio watch`. The pencil asks /health every few
 // seconds while the tab is visible; the answer names the project, so with
 // several projects open it's clear which terminal a page talks to.
+//
+// Over the Wi-Fi the watch answers 401 until this device has paired, and
+// `pair` is true.
 let connection = { ok: false, project: null }
+
+// The key this device got when it paired, sent with every request.
+let paired = null
+const deviceKey = () => {
+  try {
+    return localStorage.getItem(`${KEY}:device`) || paired
+  } catch {
+    return paired
+  }
+}
+
+const callWatch = (path, init = {}) => {
+  // Only to where the page itself comes from. On a phone, localhost is the phone.
+  const key = new URL(SERVER).hostname === window.location.hostname && deviceKey()
+  return fetch(SERVER + path, { cache: 'no-store', ...init, headers: { ...init.headers, ...(key && { Authorization: `Bearer ${key}` }) } })
+}
+
 let button = null
 let dot = null
 
 async function check() {
-  let next = { ok: false, project: null }
-  try {
-    const res = await fetch(`${SERVER}/health`, { cache: 'no-store' })
+  let next = { ok: false, project: null, pair: false }
+  const look = async () => {
+    const res = await callWatch('/health')
     if (res.ok) next = { ok: true, ...(await res.json()) }
-  } catch {}
-  const changed = next.ok !== connection.ok
+    else if (res.status === 401) next.pair = true
+  }
+  const swap = () => ([SERVER, ELSEWHERE] = [ELSEWHERE, SERVER])
+  try {
+    await look()
+  } catch {
+    if (ELSEWHERE) {
+      swap()
+      await look().catch(swap)
+    }
+  }
+  const changed = next.ok !== connection.ok || next.pair !== connection.pair
   connection = next
   paintButton()
   if (connection.ok && (changed || unsent())) flush()
@@ -764,7 +803,7 @@ async function loop() {
   clearTimeout(next)
   if (document.visibilityState === 'visible') await check()
   clearTimeout(next) // it may have been started again meanwhile
-  next = setTimeout(loop, connection.ok || unsent() ? 3000 : 15000)
+  next = setTimeout(loop, connection.ok || connection.pair || unsent() ? 3000 : 15000)
 }
 
 function watchConnection() {
@@ -776,12 +815,14 @@ function watchConnection() {
 
 function paintButton() {
   if (!button) return
-  css(dot, { background: connection.ok ? '#30d158' : '#8e8e93' })
+  css(dot, { background: connection.ok ? '#30d158' : connection.pair ? '#ffd60a' : '#8e8e93' })
   const n = styles ? count(styles.edits()) : 0
   button.title = n
     ? `See ${amount(styles.edits())}. Alt+Shift+S slices`
     : connection.ok
     ? `taglio, connected to ${connection.project} (Alt+Shift+S)`
+    : connection.pair
+    ? 'taglio, not paired with your terminal yet'
     : 'taglio, not connected. Run /taglio in Claude Code, or npx taglio watch (Alt+Shift+S)'
   button.setAttribute('aria-label', button.title)
 }
@@ -851,13 +892,15 @@ async function deliver(note) {
   const { key } = note
   let response
   try {
-    response = await fetch(`${SERVER}/notes`, {
+    response = await callWatch('/notes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: bodyOf(note)
     })
-  } catch {
-    connection = { ok: false, project: null }
+  } catch {}
+  // Not reached, or this device's pairing has ended. Either way it waits.
+  if (!response || response.status === 401) {
+    connection = { ok: false, project: null, pair: Boolean(response) }
     paintButton()
     save(load().map((n) => (n.state === 'sending' ? { ...n, state: 'waiting' } : n)))
     render()
@@ -955,7 +998,7 @@ const cancelled = new Set()
 // Asks the server to call a note off. Resolves to the note's state after:
 // `cancelled`, or what Claude had already made of it.
 async function callOff(id) {
-  const res = await fetch(`${SERVER}/cancel`, {
+  const res = await callWatch('/cancel', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id })
@@ -1256,6 +1299,90 @@ function hintPill() {
   return el
 }
 
+function pairPill() {
+  const row = pill()
+  css(row, { padding: '5px 6px 5px 17px' })
+  make('span', { marginRight: '4px' }, row).textContent = "This device isn't paired"
+  css(textButton(row, 'Pair', pairDevice), { height: '32px', padding: '0 14px', borderRadius: '16px' })
+  return row
+}
+
+// Asks the watch to print a code, and trades it for this device's key.
+function pairDevice() {
+  stop?.()
+  closeStyles()
+  const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z + 1, background: 'rgba(0,0,0,.18)' })
+  const form = make('form', {
+    position: 'fixed', zIndex: Z + 2, left: '50%', top: '20%', width: '300px', marginLeft: '-150px', padding: '16px', boxSizing: 'border-box',
+    color: '#fff', font: `14px/1.4 ${FONT}`, textAlign: 'left'
+  })
+  glass(form, { ...PANE, radius: 22 })
+  arrive(form, { from: 0.85, over: 0.012 })
+  const text = make('label', { display: 'block', marginBottom: '10px' }, form)
+  // 16px, or iOS zooms in on it.
+  const input = make('input', {
+    display: 'block', width: '100%', height: '44px', boxSizing: 'border-box', margin: '10px 0 0', padding: '0 14px', border: '0', borderRadius: '12px',
+    outline: 'none', background: 'rgba(255,255,255,.12)', color: '#fff', font: `600 20px/1 ${FONT}`, letterSpacing: '4px'
+  })
+  Object.assign(input, { inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 6, name: 'code' })
+  const says = make('span', {}, text)
+  says.setAttribute('role', 'status')
+  text.append(input)
+  const row = make('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px' }, form)
+  const send = async (body) => {
+    try {
+      const res = await callWatch('/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      return (await res.json()) || {}
+    } catch {
+      return { error: "Couldn't reach taglio watch" }
+    }
+  }
+  const newCode = async () => {
+    input.value = ''
+    says.textContent = 'Asking for a code...'
+    const { ok, error } = await send({})
+    says.textContent = ok ? 'Type the code your terminal or Claude Code shows. It works for 5 minutes.' : error || "Couldn't get a code"
+  }
+  const big = { height: '30px', padding: '0 14px', borderRadius: '15px', fontSize: '13px' }
+  css(textButton(row, 'Cancel', () => stop?.()), { ...big, marginRight: 'auto' })
+  css(textButton(row, 'New code', newCode), big)
+  let trying = false
+  const submit = async () => {
+    const code = input.value.replace(/\D/g, '')
+    if (trying || code.length !== 6) return
+    trying = true
+    const { ok, token, error } = await send({ code })
+    trying = false
+    if (!ok) {
+      input.value = ''
+      says.textContent = error || 'That code did not work'
+      return
+    }
+    paired = token
+    try {
+      localStorage.setItem(`${KEY}:device`, token)
+    } catch {}
+    if (form.isConnected && !form.inert) stop?.()
+    check()
+  }
+  input.addEventListener('input', submit)
+  form.addEventListener('submit', (event) => {
+    event.preventDefault()
+    submit()
+  })
+  const close = () => stop?.()
+  const unlisten = onEscape(close)
+  shade.addEventListener('click', close)
+  stop = () => {
+    stop = null
+    shade.remove()
+    leave(form, { to: 0.7 })
+    unlisten()
+  }
+  input.focus()
+  newCode()
+}
+
 function pulse(light) {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
   light.animate([{ opacity: 1 }, { opacity: 0.3 }, { opacity: 1 }], { duration: 1200, iterations: Infinity })
@@ -1430,7 +1557,8 @@ function render() {
   save(list)
   const edits = styles ? styles.edits() : []
   const wanted = []
-  if (!connection.ok && list.some((n) => n.state === 'waiting')) wanted.push(['hint', '', hintPill])
+  if (connection.pair) wanted.push(['pair', '', pairPill])
+  else if (!connection.ok && list.some((n) => n.state === 'waiting')) wanted.push(['hint', '', hintPill])
   const { shown, more } = fit(groups)
   for (const { key, notes } of shown) {
     const sign = JSON.stringify(notes.map((n) => [n.key, n.id, n.state, n.note, n.message, n.problem, n.open]))
@@ -1506,7 +1634,7 @@ function poll(list) {
   timer = setTimeout(async () => {
     const ids = load().filter((n) => n.id && (n.state === 'queued' || n.state === 'processing')).map((n) => n.id)
     try {
-      const res = await fetch(`${SERVER}/status?ids=${ids.join(',')}`, { cache: 'no-store' })
+      const res = await callWatch(`/status?ids=${ids.join(',')}`)
       const states = await res.json()
       save(load().map((n) => {
         const s = states[n.id]
@@ -1849,7 +1977,7 @@ function start() {
   check()
   // Under the pencil, the tray and the annotations, so those can be pressed
   // between slices, and over them during a drag and while a note is typed.
-  const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z - 2, cursor: 'crosshair', background: 'rgba(0,0,0,.18)' })
+  const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z - 2, cursor: 'crosshair', background: 'rgba(0,0,0,.18)', touchAction: 'none' })
   const box = make('div', { position: 'fixed', zIndex: Z + 1, border: `1.5px solid ${BLUE}`, background: 'rgba(10,132,255,.08)', display: 'none', pointerEvents: 'none', borderRadius: '2px' })
   // Without a terminal the slice still works, and a line at the top says
   // where the note will go.
@@ -1901,21 +2029,30 @@ function start() {
     })
   }
 
-  shade.addEventListener('mousedown', (event) => {
+  // Pointer events, so a finger drags as a mouse does. Only the first finger.
+  shade.addEventListener('pointerdown', (event) => {
     event.preventDefault()
-    if (form) return
+    if (form || from || !event.isPrimary) return
+    shade.setPointerCapture(event.pointerId)
     shade.style.zIndex = Z + 1
     from = { x: event.clientX, y: event.clientY }
     css(box, { display: 'block', left: `${from.x}px`, top: `${from.y}px`, width: '0', height: '0' })
   })
-  shade.addEventListener('mousemove', (event) => {
-    if (!from) return
+  shade.addEventListener('pointermove', (event) => {
+    if (!from || !event.isPrimary) return
     const x = Math.min(from.x, event.clientX)
     const y = Math.min(from.y, event.clientY)
     css(box, { left: `${x}px`, top: `${y}px`, width: `${Math.abs(event.clientX - from.x)}px`, height: `${Math.abs(event.clientY - from.y)}px` })
   })
-  shade.addEventListener('mouseup', (event) => {
+  // The system took the finger over, for a gesture of its own.
+  shade.addEventListener('pointercancel', () => {
     if (!from) return
+    from = null
+    shade.style.zIndex = Z - 2
+    box.style.display = 'none'
+  })
+  shade.addEventListener('pointerup', (event) => {
+    if (!from || !event.isPrimary) return
     let x = Math.min(from.x, event.clientX)
     let y = Math.min(from.y, event.clientY)
     let width = Math.abs(event.clientX - from.x)
@@ -1943,7 +2080,9 @@ function send(slice, note) {
 
 export function mount({ port = 4519, server } = {}) {
   if (button) return
-  SERVER = server || `http://localhost:${port}`
+  SERVER = server || watchAt(port)
+  const local = `http://localhost:${port}`
+  ELSEWHERE = server || SERVER === local ? null : local
   KEY = `taglio:${new URL(SERVER).port || port}`
   listen()
   // A 44px magenta circle with a solid pencil, so it reads as a tool rather

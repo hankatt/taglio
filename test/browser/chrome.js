@@ -27,7 +27,7 @@ h1 { margin: 60px 80px 20px; width: 420px }
 </style></head><body><h1>I led design of a new AI service</h1>
 <div id="list"><p>One</p><p id="two">Two</p><p>Three</p><p>Four</p><p>Five</p></div>
 <button id="buy">Buy</button><div id="edge">Edge</div>
-<script type="module" src="http://localhost:PORT/overlay.js"></script></body></html>`
+<script type="module" src="http://HOST:PORT/overlay.js"></script></body></html>`
 
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -80,17 +80,17 @@ async function connect(address, url, before) {
   return { send, run, go, errors, close: () => socket.close() }
 }
 
-async function setUp() {
+async function setUp({ host = 'localhost', flags = [], bundled = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'taglio-browser-'))
   fs.mkdirSync(path.join(root, '.taglio'))
   fs.writeFileSync(path.join(root, 'package.json'), '{"name":"demo"}')
   const port = await freePort()
   const site = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html')
-    res.end(PAGE.replace('PORT', port))
+    res.end(bundled ? PAGE.replace(/<script.*<\/script>/, `<script type="module">import { mount } from 'http://localhost:${port}/client/overlay.js'\nmount({ port: ${port} })</script>`) : PAGE.replace('HOST', host).replace('PORT', port))
   })
-  await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve))
-  const url = `http://localhost:${site.address().port}/`
+  await new Promise((resolve) => site.listen(0, host === 'localhost' ? '127.0.0.1' : host, resolve))
+  const url = `http://${host}:${site.address().port}/`
 
   // What the watch has printed, over every time it was started.
   const lines = []
@@ -103,7 +103,7 @@ async function setUp() {
     watching = null
   }
   const startWatch = async () => {
-    watching = spawn(process.execPath, [CLI, 'watch', '--port', port], { cwd: root })
+    watching = spawn(process.execPath, [CLI, 'watch', '--port', port, ...flags], { cwd: root })
     let text = ''
     watching.stdout.on('data', (data) => {
       const parts = (text += data).split('\n')
@@ -165,7 +165,7 @@ async function setUp() {
   }
 
   return {
-    ...page, root, url, lines, startWatch, stopWatch, mouse, press, click, buttons, find, button, middle, slice, slicing, pencil, type, key,
+    ...page, port, root, url, lines, startWatch, stopWatch, mouse, press, click, buttons, find, button, middle, slice, slicing, pencil, type, key,
     storage: `taglio:${port}`,
     reload: async (ms = 1500) => {
       await send('Page.reload')
@@ -220,9 +220,9 @@ async function setUp() {
   }
 }
 
-export function browserTest(name, body) {
-  test(name, { timeout: 60000 }, async () => {
-    const page = await setUp()
+export function browserTest(name, body, { skip = false, ...options } = {}) {
+  test(name, { timeout: 60000, skip }, async () => {
+    const page = await setUp(options)
     try {
       await body(page)
       assert.deepEqual(page.errors, [], 'errors on the page')

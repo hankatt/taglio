@@ -2,12 +2,15 @@
 // taglio's command line. Run it from your project's root.
 //
 //   taglio init                          set taglio up in this project
-//   taglio watch [--port N]              connect the page to this terminal
+//   taglio watch [--port N] [--lan]      connect the page to this terminal, and
+//                                        with --lan, phones on the same Wi-Fi
 //   taglio status <id> <state> [text]    mark a note processing, done or failed
+//   taglio devices [remove <id>|all]     list or remove the paired devices
 
 import path from 'node:path'
 import { init, configuredPort, portFor, readPackage, detect } from '../lib/init.js'
-import { createServer, setStatus, unhandled, projectName, readNote, VERSION } from '../lib/server.js'
+import { createServer, setStatus, unhandled, projectName, readConfig, readNote, VERSION } from '../lib/server.js'
+import { createPairing, devices, listenOnLan, localName, removeDevice } from '../lib/lan.js'
 import { watchApple, bundleId } from '../lib/apple.js'
 import { noteHook } from '../lib/hook.js'
 
@@ -97,8 +100,35 @@ function watch() {
     else process.stdout.write(JSON.stringify({ watching: project, port, root }) + '\n')
     // Notes saved while nothing was watching, so none is lost.
     for (const summary of unhandled(root)) say(summary)
+    if (args.includes('--lan') || readConfig(root).lan === true) lan = watchLan()
   })
-  const stop = () => server.close(() => process.exit(0))
+
+  // The same for phones on the Wi-Fi, once they've paired (lib/lan.js).
+  let lan = null
+  const watchLan = () => {
+    const tell = (line, text) => process.stdout.write(human ? `\n${text}\n` : JSON.stringify(line) + '\n')
+    const pairing = createPairing({
+      root,
+      onCode: (pair) => tell({ pairing: pair }, `◆ ${pair.device} at ${pair.address} wants to send notes. If that's yours, type this code on it: ${pair.code}`),
+      onPaired: (paired) => tell({ paired }, `◆ Paired: ${paired.device} at ${paired.address}. \`taglio devices\` lists and removes them.`)
+    })
+    const name = localName()
+    return listenOnLan({
+      port,
+      make: () => createServer({ root, port, onNote: say, onCancel, pairing }),
+      onChange: (addresses) => {
+        const all = addresses.length && name ? [name, ...addresses] : addresses
+        tell({ lan: all }, all.length ? `◆ Phones on the same Wi-Fi can pair. Open your app there at ${all.join(' or ')}, with your dev server's port.` : '◆ Not on a private network, so no phone can connect.')
+      },
+      onError: (address, error) =>
+        process.stderr.write(`taglio: couldn't listen on ${address}:${port} (${error.code}).${error.code === 'EADDRINUSE' ? ' Another program has that port.' : ''} Trying again every 5 seconds.\n`)
+    })
+  }
+
+  const stop = () => {
+    lan?.close()
+    server.close(() => process.exit(0))
+  }
   process.on('SIGINT', stop)
   process.on('SIGTERM', stop)
 }
@@ -118,10 +148,28 @@ function status() {
   console.log(`${id}: ${state}`)
 }
 
+function listDevices() {
+  const [action, id] = args
+  if (action === 'remove' && id) {
+    const gone = removeDevice(root, id)
+    console.log(gone ? `Removed ${gone} device${gone === 1 ? '' : 's'}.` : id === 'all' ? 'No paired devices.' : `No paired device ${id}.`)
+    if (!gone && id !== 'all') process.exit(1)
+    return
+  }
+  if (action) {
+    console.error('Usage: taglio devices [remove <id>|all]')
+    process.exit(1)
+  }
+  const list = devices(root)
+  console.log(list.length ? list.map((d) => `${d.id}  ${d.name}, paired ${d.at.slice(0, 10)}`).join('\n') : 'No paired devices.')
+}
+
 const help = `taglio ${VERSION}: slice part of your running app, add a note, send both to your terminal.
 
   npx @taglio/cli init  set it up in this project (run once)
   npx taglio watch      connect the page to this terminal and print its notes
+  npx taglio watch --lan  the same, and let phones on your Wi-Fi pair and send notes
+  npx taglio devices [remove <id>|all]  list or remove the paired phones
   npx taglio status <id> <processing|done|failed> [message]
 
 In Claude Code, /taglio starts the watch for you and works through each note.`
@@ -129,6 +177,7 @@ In Claude Code, /taglio starts the watch for you and works through each note.`
 if (command === 'init') init(root)
 else if (command === 'watch') watch()
 else if (command === 'status') status()
+else if (command === 'devices') listDevices()
 else if (command === '--version' || command === '-v') console.log(VERSION)
 else {
   console.log(help)

@@ -92,7 +92,7 @@ test('notes never given a status are picked up again, oldest first', async () =>
 test('the overlay is served for script tags, with the screenshot library beside it', async () => {
   await withServer(async ({ base }) => {
     const entry = await (await fetch(`${base}/overlay.js`)).text()
-    assert.match(entry, /mount\(\{ port: \d+ \}\)/)
+    assert.match(entry, /mount\(\{ port: \d+, server: new URL\(import\.meta\.url\)\.origin \}\)/)
     const overlay = await (await fetch(`${base}/client/overlay.js`)).text()
     assert.match(overlay, /from '\.\/modern-screenshot\.js'/)
     const lib = await fetch(`${base}/client/modern-screenshot.js`)
