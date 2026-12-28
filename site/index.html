@@ -16,7 +16,7 @@
 <meta property="og:image:alt" content="Point at it. Claude changes it.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-2.3 -2.3 21 21'%3E%3Crect x='-2.3' y='-2.3' width='21' height='21' rx='4.5' fill='%23100c00'/%3E%3Cpath fill='%23fff' d='M2 2h7v7H2zM4 4v3h3V4zM10.4 6.4a4 4 0 1 1-4 4h2a2 2 0 1 0 2-2z'/%3E%3C/svg%3E">
-<meta name="claude:search" content="A product page for taglio, a developer tool that lets you slice part of your running web or iOS app, write a note and have Claude Code make the change. Square magenta, yellow, blue and white panels with an animated walkthrough, a working pencil that slices the page itself, a phone you pair over Wi-Fi with a code from the terminal, numbered annotations sent together, a CSS inspector demo and setup steps for web and iOS.">
+<meta name="claude:search" content="A product page for taglio, a developer tool that lets you slice part of your running web or iOS app, write a note and have Claude Code make the change. Square magenta, yellow, blue, white and dark panels with an animated walkthrough, a working pencil that slices the page itself, a phone you pair over Wi-Fi with a code from the terminal, numbered annotations sent together, a CSS inspector demo and setup steps for web and iOS.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
@@ -96,13 +96,14 @@ h1 em::before,h1 em::after{content:"";position:absolute;width:11px;height:11px;b
 /* Describing against slicing */
 .say{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:40px clamp(32px,8vw,150px);align-items:center}
 .say ul{display:grid;gap:10px;margin-top:34px;color:var(--dim);font-size:18px}
+.say .crop{margin-right:calc(-1*var(--pad) - 30px);transform:perspective(1300px) rotateX(9deg) rotateY(-17deg) rotateZ(2deg);transform-origin:0 50%;box-shadow:0 40px 90px -20px #000}
 .say li:nth-child(even){padding-left:34px;color:#7f7980}
 .crop{height:clamp(300px,33vw,500px);background:#fff;color:#17171a;position:relative;overflow:hidden}
 .crop b{position:absolute;left:13%;top:29%;font-size:clamp(28px,3.6vw,54px);font-weight:600;letter-spacing:-.03em;line-height:1}
 .crop u{position:absolute;left:13%;top:46%;font-size:clamp(26px,3.2vw,48px);line-height:1;text-decoration:none;white-space:nowrap;background:#17171a;color:#fff;padding:.6em 1em}
 .crop::after{content:"";position:absolute;left:9%;top:21%;width:62%;height:54%;border:3px solid var(--blue);background:rgba(10,132,255,.1)}
 .crop i{position:absolute;right:0;top:0;width:19%;height:100%;background:var(--sun)}
-.crop p{position:absolute;right:5%;bottom:7%;z-index:1;padding:14px 20px;font-size:clamp(15px,1.4vw,20px)}
+.crop p{position:absolute;right:20%;bottom:7%;z-index:1;padding:14px 20px;font-size:clamp(15px,1.4vw,20px)}
 
 /* One slice, labelled */
 .spec{background:var(--sun);color:#1d1500}
@@ -184,13 +185,21 @@ kbd{font:500 .9em var(--mono);background:var(--up);padding:2px 7px;white-space:n
 .issue>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:20px;align-items:center}
 .issue i{display:grid;gap:8px;font:600 19px/1.2 var(--sans);border:2px solid var(--blue);background:rgba(10,132,255,.08);padding:18px}.issue u{text-decoration:none;font:500 14px var(--sans);background:#17171a;color:#fff;padding:9px 12px;width:max-content}
 .issue div p{font:13px/1.8 var(--mono);color:#4d4852;overflow-wrap:anywhere}
-.many .pic{position:absolute;right:0;top:0;bottom:0;width:30%;height:auto}
-.half .mark{position:relative;width:max-content;max-width:calc(70% - 30px);color:#5f5f66;margin:0 0 16px -8px;padding:7px 9px;box-shadow:inset 0 0 0 1.5px #0064d2;background:rgba(10,132,255,.08)}
+.many{background:radial-gradient(rgba(255,255,255,.1) 1px,transparent 1.4px) 0 0/22px 22px,radial-gradient(46% 62% at 44% 112%,#e01bd3,rgba(212,22,200,.3) 52%,transparent),var(--panel);display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:36px clamp(28px,5vw,90px);align-items:center}
+.asks{counter-reset:a;margin-top:14px}.asks li{counter-increment:a;display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:14px;align-items:center;min-height:52px;padding-block:9px;line-height:1.35;border-top:1px solid rgba(255,255,255,.2)}
+.asks li::before{content:counter(a);width:24px;height:24px;background:#0064d2;color:#fff;font:700 13px/24px var(--sans);text-align:center}
+.asks b{font-weight:500}.asks span{font-size:14px;color:#ffb3f8}.many .words p{color:#cfc9d0}
+.many .card{height:clamp(470px,40vw,580px);padding:72px 32px 0;margin:0 calc(-1*var(--pad)) calc(-1*clamp(48px,7vw,112px)) 0;box-shadow:0 30px 70px -20px rgba(0,0,0,.7)}
+.many .card>.bar{position:absolute;inset:0 0 auto;background:#eeeef0;color:#5c5c63}
+.many .pic{position:absolute;right:0;top:36px;bottom:0;width:36%;height:auto}
+.mark{position:relative;width:max-content;max-width:calc(64% - 26px);color:#5f5f66;margin:0 0 18px -10px;padding:9px 10px;box-shadow:inset 0 0 0 1.5px #0064d2;background:rgba(10,132,255,.08);transition:width .5s cubic-bezier(.3,1.2,.4,1)}
 .mark::after{content:attr(data-n);position:absolute;left:100%;bottom:0;width:24px;height:24px;background:#0064d2;color:#fff;font:700 13px/24px var(--sans);text-align:center}
-.mark b{font-size:23px;line-height:1.1;letter-spacing:-.02em;color:#17171a}.mark u{display:block;text-decoration:none;background:#17171a;color:#fff;padding:8px 16px;font-weight:500}
-.card.off .mark{box-shadow:none;background:none}.card.off .mark::after{display:none}
+.mark b{display:block;font-size:26px;line-height:1.05;letter-spacing:-.03em;color:#17171a;transition:font-size .5s cubic-bezier(.3,1.2,.4,1)}.mark u{display:block;text-align:center;text-decoration:none;background:#17171a;color:#fff;padding:11px 18px;font-weight:500}
+.many strong{display:block;font-size:20px;margin:0 0 12px}
+.did1 [data-n="1"] b{font-size:clamp(32px,3.6vw,50px)}.did3 [data-n="3"]{width:calc(64% - 26px)}
+.off .mark{box-shadow:none;background:none}.off .mark::after{display:none}
 .card .pencil{position:absolute;left:14px;bottom:14px;width:44px;height:44px}
-.safe{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:30px clamp(32px,6vw,110px)}
+.file{grid-column:span 5}.safe{grid-column:span 7;padding:clamp(28px,2.8vw,46px) clamp(18px,2.8vw,46px)}.safe h2{font-size:clamp(28px,2.9vw,46px);margin-bottom:26px}
 .safe dl div{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr);gap:4px 24px;border-top:1px solid var(--line);padding:17px 0}.safe dl div:last-child{padding-bottom:0}
 .rest dl{margin-top:22px}.rest dl div{border-top:1px solid var(--line);padding:16px 0}
 dt{font-weight:600;margin-bottom:3px}dd{color:var(--dim)}
@@ -230,10 +239,11 @@ footer span{flex:1 1 260px}footer nav{display:flex;gap:22px}
 [hidden]{display:none!important}
 
 @media(min-width:1700px){.stage{height:760px}.app{height:680px}.pic{height:450px}.view{font-size:18px}.item{padding:34px;gap:40px}.item h4{font-size:36px}.price{font-size:23px}.buy{width:132px}.cli{height:290px}.cli ol{font-size:16px}}
-@media(max-width:1000px){.set section{grid-template-columns:repeat(2,minmax(0,1fr))}.set .soon{grid-column:span 2}.set article>p{min-height:0}.app{width:76%}.item p{display:none}.line{flex-wrap:wrap}.lab{grid-template-columns:repeat(2,minmax(0,1fr))}.see{grid-column:span 2;min-height:210px}.spec section{grid-template-columns:repeat(2,minmax(0,1fr))}.spec figure{grid-column:span 2;order:-1;aspect-ratio:2.2}.wifi,.ios,.half{grid-column:1/-1}.safe{grid-template-columns:minmax(0,1fr)}.ios{display:grid;grid-template-columns:minmax(0,1fr) 290px;align-items:end}.ios .words{align-self:start}.line li button{font-size:14px}}
+@media(max-width:1000px){.set section{grid-template-columns:repeat(2,minmax(0,1fr))}.set .soon{grid-column:span 2}.set article>p{min-height:0}.app{width:76%}.item p{display:none}.line{flex-wrap:wrap}.lab{grid-template-columns:repeat(2,minmax(0,1fr))}.see{grid-column:span 2;min-height:210px}.spec section{grid-template-columns:repeat(2,minmax(0,1fr))}.spec figure{grid-column:span 2;order:-1;aspect-ratio:2.2}.wifi,.ios,.half,.safe{grid-column:1/-1}.ios{display:grid;grid-template-columns:minmax(0,1fr) 290px;align-items:end}.ios .words{align-self:start}.line li button{font-size:14px}}
 @media(max-width:680px){h1{font-size:clamp(34px,11.3vw,80px)}
-.say,.try,.insp header,.safe,.set section,.ios{grid-template-columns:minmax(0,1fr)}
+.say,.try,.insp header,.many,.set section,.ios{grid-template-columns:minmax(0,1fr)}
 .set .soon{grid-column:auto}.top nav{gap:18px}.top nav a:nth-of-type(-n+2){display:none}
+.many .card{margin-right:0;margin-bottom:0;padding-inline:20px}.say .crop{margin-right:calc(-1*var(--pad))}
 .link{grid-template-columns:minmax(0,1fr);height:auto;gap:22px}.web{order:2;width:264px;justify-self:center}.term{margin:0;height:300px}.term ol,.term .bar{padding-left:18px}.safe dl div{grid-template-columns:minmax(0,1fr)}.half>:first-child{height:auto;min-height:310px}.file>:first-child{min-height:0}
 .stage{height:680px}.app{width:calc(100% - 2*var(--pad));height:430px}.cli{left:var(--pad);width:auto;bottom:10px;height:216px}
 .item{grid-template-columns:minmax(0,1fr);gap:10px;padding:12px 18px}.pic{height:92px}.price{margin-top:4px}
@@ -351,18 +361,22 @@ footer span{flex:1 1 260px}footer nav{display:flex;gap:22px}
   </div>
 </section>
 
-<section class="band half many">
-  <div class="card" role="group" aria-label="Example: three things marked on a page">
-    <div class="pic"><svg viewBox="50 60 160 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="none" stroke="#1f56c9" stroke-width="15" d="M160 98c44-8 48 62-4 58"/><path fill="#2f6cf0" d="M66 76h98l-8 104c-1 10-8 14-16 14H90c-8 0-15-4-16-14z"/><path fill="#1f56c9" d="M130 76h34l-8 104c-1 10-8 14-16 14h-20c10-30 12-70 10-118z"/><ellipse cx="115" cy="76" rx="49" ry="12" fill="#8fb3ff"/><ellipse cx="115" cy="78" rx="41" ry="8.500" fill="#3b2417"/></svg></div>
-    <p class="mark" data-n="1"><b>Harbour cup</b></p>
-    <p class="mark" data-n="2">Stoneware, glazed by hand. Holds 30 cl.</p>
-    <p class="mark" data-n="3"><u>Add to bag</u></p>
+<section class="band many" id="annotations">
+  <div class="words"><h2>Mark several things. Send them together.</h2>
+    <p>Press Add in place of Send and the slice stays on the page with a number. Claude gets each one as its own note, and you can cancel any it hasn't started.</p>
+    <ol class="asks" id="asks"><li><b>Make the name bigger</b><span></span></li><li><b>Say it's dishwasher safe</b><span></span></li><li><b>Full width, like on the phone</b><span></span></li></ol></div>
+  <div class="card" id="shop" role="group" aria-label="Example: a shop page with three annotations">
+    <div class="bar"><i><b></b></i>localhost:5173</div>
+    <div class="pic"><svg viewBox="52 52 162 156" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="none" stroke="#1f56c9" stroke-width="15" d="M160 98c44-8 48 62-4 58"/><path fill="#2f6cf0" d="M66 76h98l-8 104c-1 10-8 14-16 14H90c-8 0-15-4-16-14z"/><path fill="#1f56c9" d="M130 76h34l-8 104c-1 10-8 14-16 14h-20c10-30 12-70 10-118z"/><ellipse cx="115" cy="76" rx="49" ry="12" fill="#8fb3ff"/><ellipse cx="115" cy="78" rx="41" ry="8.500" fill="#3b2417"/></svg></div>
+    <div class="mark" data-n="1"><b>Harbour cup</b></div>
+    <div class="mark" data-n="2"><span id="about">Stoneware, glazed by hand.</span></div>
+    <strong>€28</strong>
+    <div class="mark" data-n="3"><u>Add to bag</u></div>
     <span class="pencil"><svg width="20" height="20" aria-hidden="true"><use href="#p"/></svg><i class="dot"></i></span>
     <div class="glass tray new" id="batch"><span id="batch-t" role="status">3 annotations</span><button id="all">Send all</button></div>
   </div>
-  <h2>Mark several things. Send them together.</h2>
-  <p>Press Add in place of Send and the slice stays on the page with a number. Claude gets each one as its own note, and you can cancel any it hasn't started.</p>
 </section>
+
 <section class="band half file">
   <div class="card issue" role="img" aria-label="Example: a Linear issue made from a note"><p>ENG-142 <span>Todo</span></p><b>Full width, and more air above it</b><div><i>€28<u>Add to bag</u></i><p>src/ProductCard.jsx<br>div.details &gt; button.buy<br>product-page, 4be1f07</p></div></div>
   <h2>Not for now? File it.</h2>
@@ -711,23 +725,43 @@ $('pair').onclick = async () => {
 }
 unpair()
 
-// ---- Three annotations, sent at once.
+// ---- Three annotations, sent at once. Each one is worked through in turn.
+const ABOUT = $('about').textContent
+const asks = [...$('asks').children]
 $('all').onclick = async () => {
+  const shop = $('shop')
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms))
   const say = (text, colour) => {
     $('batch-t').textContent = text
     $('batch').style.setProperty('--c', colour)
     $('batch').classList.toggle('new', !colour)
     pop($('batch'), .9)
   }
-  $('all').hidden = true
-  document.querySelector('.many .card').classList.add('off')
-  for (const [text, colour, ms] of [['Sent 3 annotations', 'var(--blue)', 1300], ['Processing 1 of 3', 'var(--busy)', 1300], ['Done 3 annotations', 'var(--done)', 2600]]) {
-    say(text, colour)
-    await new Promise((done) => setTimeout(done, ms))
+  const state = (i, text) => { asks[i].lastElementChild.textContent = text }
+  // Pressed again after it's done, it goes back to the start.
+  if (shop.classList.contains('did3')) {
+    shop.classList.remove('off', 'did1', 'did2', 'did3')
+    $('about').textContent = ABOUT
+    asks.forEach((_, i) => state(i, ''))
+    $('all').textContent = 'Send all'
+    return say('3 annotations', '')
   }
-  document.querySelector('.many .card').classList.remove('off')
+  $('all').hidden = true
+  shop.classList.add('off')
+  asks.forEach((_, i) => state(i, 'Sent'))
+  say('Sent 3 annotations', 'var(--blue)')
+  await pause(1000)
+  for (let i = 0; i < 3; i++) {
+    say(`Processing ${i + 1} of 3`, 'var(--busy)')
+    state(i, 'Processing')
+    await pause(1300)
+    shop.classList.add('did' + (i + 1))
+    if (i === 1) $('about').textContent = ABOUT + ' Dishwasher safe.'
+    state(i, 'Done')
+  }
+  say('Done 3 annotations', 'var(--done)')
+  $('all').textContent = 'Again'
   $('all').hidden = false
-  say('3 annotations', '')
 }
 
 document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
