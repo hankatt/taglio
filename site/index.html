@@ -16,20 +16,20 @@
 <meta property="og:image:alt" content="Point at it. Claude changes it.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-2.3 -2.3 21 21'%3E%3Crect x='-2.3' y='-2.3' width='21' height='21' rx='4.5' fill='%23100c00'/%3E%3Cpath fill='%23fff' d='M2 2h7v7H2zM4 4v3h3V4zM10.4 6.4a4 4 0 1 1-4 4h2a2 2 0 1 0 2-2z'/%3E%3C/svg%3E">
-<meta name="claude:search" content="A product page for taglio, a developer tool that lets you slice part of your running web or iOS app, write a note and have Claude Code make the change. Full-width magenta, black and yellow bands with an animated walkthrough and timeline, a labelled close-up of one slice, a working pencil that slices the page itself and shows the resulting note, a CSS inspector demo and setup steps for web and iOS projects, with the status of Android.">
+<meta name="claude:search" content="A product page for taglio, a developer tool that lets you slice part of your running web or iOS app, write a note and have Claude Code make the change. Square magenta, yellow, blue and white panels with an animated walkthrough, a working pencil that slices the page itself, a phone you pair over Wi-Fi with a code from the terminal, numbered annotations sent together, a CSS inspector demo and setup steps for web and iOS.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
 <style>
 /* One dark palette in both themes, with the overlay's own magenta and blue. */
-:root{color-scheme:dark;--bg:#0c0a0c;--up:#252226;--line:#38343a;--ink:#f6f4f6;--dim:#aaa4ab;--mag:#f0f;--hot:#fb2aee;--deep:#190017;--sun:#f3c74a;--blue:#0a84ff;--done:#30d158;--busy:#ffd60a;--pad:clamp(16px,5.5vw,96px);
+:root{color-scheme:dark;--bg:#0c0a0c;--up:#252226;--line:#38343a;--ink:#f6f4f6;--dim:#aaa4ab;--mag:#f0f;--hot:#fb2aee;--deep:#190017;--sun:#f3c74a;--blue:#0a84ff;--done:#30d158;--busy:#ffd60a;--panel:#19161a;--gap:clamp(6px,.9vw,14px);--pad:clamp(18px,4.8vw,88px);
 --sans:Geist,-apple-system,system-ui,sans-serif;--mono:"Geist Mono",ui-monospace,Menlo,monospace}
 *{box-sizing:border-box;min-width:0}
 html{scroll-behavior:smooth;scroll-padding-top:16px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);overflow-x:clip;-webkit-font-smoothing:antialiased}
 h1,h2,h3,p,ol,ul,dl,dd,pre,figure{margin:0;padding:0}ol,ul{list-style:none}
 h1,h2{font-weight:500;letter-spacing:-.03em;line-height:1.06;text-wrap:balance}
-h1{font-size:clamp(46px,10.2vw,164px);letter-spacing:-.055em;line-height:.93;font-weight:600}h2{font-size:clamp(31px,4.4vw,66px);letter-spacing:-.042em}
+h1{font-size:clamp(46px,10.2vw,164px);letter-spacing:-.055em;line-height:.93;font-weight:600}h2{font-size:clamp(30px,3.9vw,60px);letter-spacing:-.042em}
 h3{font-size:18px;font-weight:600;line-height:1.35}
 p{text-wrap:pretty}
 a{color:inherit;text-underline-offset:3px}
@@ -38,13 +38,15 @@ p code,li code,dd code{font-size:.88em;color:#ffb3f8;overflow-wrap:anywhere}
 button{font:inherit;color:inherit;cursor:pointer}
 :focus-visible{outline:2px solid #fff;outline-offset:3px}
 .dim{color:var(--dim)}
-.band{padding:clamp(64px,9vw,148px) var(--pad);position:relative}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding:0 20px;border-radius:22px;border:0;background:var(--up);font-weight:500;font-size:15px;text-decoration:none;white-space:nowrap}
+main{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--gap);padding:var(--gap)}
+.band{grid-column:1/-1;padding:clamp(48px,7vw,112px) var(--pad);position:relative;overflow:hidden;background:var(--panel)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding:0 20px;border:0;background:var(--up);font-weight:500;font-size:15px;text-decoration:none;white-space:nowrap}
 .btn:hover{background:#37333a}.btn.main{background:#fff;color:#0c0a0c}.btn.main:hover{background:#e9e5e9}
 .pencil{display:grid;place-items:center;border:0;border-radius:50%;background:var(--mag);color:#fff;position:relative;box-shadow:inset 1px 1px .5px rgba(255,255,255,.55),inset -1px -1px .5px rgba(255,255,255,.3),0 6px 18px rgba(0,0,0,.35)}
 
 /* Opening: the headline with its own slice, and the app across the edge of the colour */
-.top{background:var(--hot);color:var(--deep);padding:0 var(--pad)}
+.hero{background:var(--hot);color:var(--deep);padding:0 0 clamp(26px,3vw,44px)}
+.top{padding:0 var(--pad)}
 .top nav{display:flex;align-items:center;gap:26px;height:76px;font-size:15px}.top nav b{font-size:23px;letter-spacing:-.04em;margin-right:auto;display:flex;align-items:center;gap:11px}
 .top nav a{text-decoration:none;padding-block:11px}.top nav a:hover{text-decoration:underline}
 h1{padding-top:clamp(34px,5vw,84px)}
@@ -54,8 +56,8 @@ h1 em::before,h1 em::after{content:"";position:absolute;width:11px;height:11px;b
 .lead p{font-size:clamp(17px,1.5vw,21px);line-height:1.45;max-width:35em;flex:1 1 320px}
 .lead div{display:flex;flex-wrap:wrap;gap:8px}.top .btn{background:var(--deep);color:#fff}.top .btn+.btn{background:rgba(25,0,23,.13);color:var(--deep)}
 
-.stage{position:relative;height:590px;overflow:hidden;background:linear-gradient(var(--hot) 0 330px,var(--bg) 330px);color:#17171a}
-.win{position:absolute;border-radius:12px;overflow:hidden;box-shadow:0 28px 60px -18px rgba(50,0,46,.65)}
+.stage{position:relative;height:590px;color:#17171a}
+.win{position:absolute;overflow:hidden;box-shadow:0 28px 60px -18px rgba(50,0,46,.65)}
 .bar{display:flex;align-items:center;gap:12px;height:36px;padding:0 13px;font-size:13px}
 .bar i{display:flex;gap:6px}.bar i::before,.bar i::after,.bar i b{content:"";width:10px;height:10px;border-radius:50%;background:#febc2e}.bar i::before{background:#ff5f57}.bar i::after{background:#28c840}
 .app{left:var(--pad);top:6px;width:70%;height:510px;background:#fff}
@@ -64,16 +66,16 @@ h1 em::before,h1 em::after{content:"";position:absolute;width:11px;height:11px;b
 .shop{display:flex;justify-content:space-between;padding:15px 24px;font-weight:600;border-bottom:1px solid #ececef}
 .shop span{font-weight:400;color:#6b6b72}
 .item{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:26px;padding:24px}
-.pic{border-radius:10px;background:#f3c74a;height:290px;overflow:hidden}.pic svg{display:block;width:100%;height:100%}
+.pic{background:#f3c74a;height:290px;overflow:hidden}.pic svg{display:block;width:100%;height:100%}
 .item h4{font-size:23px;line-height:1.15;margin:4px 0 8px;letter-spacing:-.02em}
 .item p{color:#5f5f66;line-height:1.45}
 .price{display:block;margin-top:14px;font-size:17px;font-weight:600}
-.buy{display:block;width:92px;text-align:center;margin-top:3px;padding:9px 0;border-radius:8px;background:#17171a;color:#fff;font-weight:500;transition:width .6s cubic-bezier(.3,1.2,.4,1),margin .6s cubic-bezier(.3,1.2,.4,1),padding .6s}
+.buy{display:block;width:92px;text-align:center;margin-top:3px;padding:9px 0;background:#17171a;color:#fff;font-weight:500;transition:width .6s cubic-bezier(.3,1.2,.4,1),margin .6s cubic-bezier(.3,1.2,.4,1),padding .6s}
 .fixed .buy{width:100%;margin-top:18px;padding-block:12px}
 .view .pencil{position:absolute;left:14px;bottom:14px;width:44px;height:44px}
 .dot{position:absolute;right:1px;bottom:1px;width:11px;height:11px;border-radius:50%;background:var(--done);border:2px solid #fff}
 .shade{position:absolute;inset:0;background:rgba(0,0,0,.18);opacity:0;transition:opacity .2s}
-.box{position:absolute;border:1.5px solid var(--blue);background:rgba(10,132,255,.1);border-radius:2px;opacity:0}
+.box{position:absolute;border:1.5px solid var(--blue);background:rgba(10,132,255,.1);opacity:0}
 .glass{background:rgba(16,16,19,.86);color:#fff;border-radius:22px;box-shadow:inset 1px 1px 1px -.5px rgba(255,255,255,.4),inset 0 0 0 .5px rgba(255,255,255,.14),0 8px 24px rgba(0,0,0,.35)}
 .form{position:absolute;width:min(290px,88%);padding:13px 15px;font-size:14px;line-height:1.4;min-height:66px;opacity:0;transform:scale(.9);transform-origin:20% 0;transition:opacity .2s,transform .3s cubic-bezier(.3,1.3,.5,1)}
 .pill{position:absolute;left:68px;bottom:14px;height:44px;max-width:calc(100% - 84px);display:flex;align-items:center;gap:8px;padding:0 17px 0 14px;font-size:13px;white-space:nowrap;opacity:0;transform:scale(.5);transform-origin:-32px 50%;transition:opacity .2s,transform .4s cubic-bezier(.3,1.35,.5,1)}
@@ -87,9 +89,9 @@ h1 em::before,h1 em::after{content:"";position:absolute;width:11px;height:11px;b
 .cur{position:absolute;left:0;top:0;width:22px;height:22px;z-index:5;transform:translate(300px,480px);filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}
 .line{padding:26px var(--pad) 0;display:flex;gap:20px;align-items:start}
 .line ol{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
-.line li button{display:block;width:100%;min-height:58px;text-align:left;background:none;border:0;border-top:3px solid var(--line);padding:11px 6px 0 0;color:var(--dim);font-size:15px;font-weight:500;line-height:1.3}
-.line li button:hover{color:#fff}.line li button[aria-current]{color:#fff;border-color:var(--hot)}.line small{display:none}
-.line+p{padding:14px var(--pad) 0;color:var(--dim);min-height:40px}
+.line li button{display:block;width:100%;min-height:58px;text-align:left;background:none;border:0;border-top:3px solid rgba(25,0,23,.25);padding:11px 6px 0 0;color:rgba(25,0,23,.78);font-size:15px;font-weight:500;line-height:1.3}
+.line li button:hover{color:var(--deep)}.line li button[aria-current]{color:var(--deep);border-color:var(--deep)}.line .btn{background:var(--deep);color:#fff}.line small{display:none}
+.line+p{padding:14px var(--pad) 0;min-height:40px}
 
 /* Describing against slicing */
 .say{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:40px clamp(32px,8vw,150px);align-items:center}
@@ -97,7 +99,7 @@ h1 em::before,h1 em::after{content:"";position:absolute;width:11px;height:11px;b
 .say li:nth-child(even){padding-left:34px;color:#7f7980}
 .crop{height:clamp(300px,33vw,500px);background:#fff;color:#17171a;position:relative;overflow:hidden}
 .crop b{position:absolute;left:13%;top:29%;font-size:clamp(28px,3.6vw,54px);font-weight:600;letter-spacing:-.03em;line-height:1}
-.crop u{position:absolute;left:13%;top:46%;font-size:clamp(26px,3.2vw,48px);line-height:1;text-decoration:none;white-space:nowrap;background:#17171a;color:#fff;border-radius:.4em;padding:.6em 1em}
+.crop u{position:absolute;left:13%;top:46%;font-size:clamp(26px,3.2vw,48px);line-height:1;text-decoration:none;white-space:nowrap;background:#17171a;color:#fff;padding:.6em 1em}
 .crop::after{content:"";position:absolute;left:9%;top:21%;width:62%;height:54%;border:3px solid var(--blue);background:rgba(10,132,255,.1)}
 .crop i{position:absolute;right:0;top:0;width:19%;height:100%;background:var(--sun)}
 .crop p{position:absolute;right:5%;bottom:7%;z-index:1;padding:14px 20px;font-size:clamp(15px,1.4vw,20px)}
@@ -108,27 +110,26 @@ h1 em::before,h1 em::after{content:"";position:absolute;width:11px;height:11px;b
 .spec section{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1fr);gap:30px clamp(24px,4vw,72px);align-items:center;margin-top:clamp(36px,5vw,76px)}
 .spec dl{display:grid;gap:26px}.spec div>dt,.spec dt{font-weight:500;margin:0;color:#6a4f00;font-size:15px}.spec dd{color:#1d1500;font:500 15px/1.5 var(--mono);overflow-wrap:anywhere;border-top:2px solid #1d1500;padding-top:8px;margin-top:6px}
 .spec figure{background:#fff;border:3px solid var(--blue);aspect-ratio:1.25;display:grid;align-content:center;justify-items:center;gap:.35em;font-size:clamp(30px,4vw,62px);letter-spacing:-.03em;line-height:1.1}
-.spec figure b{font-weight:600;width:4.9em}.spec figure span{width:4.9em;text-align:center;background:#17171a;color:#fff;border-radius:.3em;padding:.55em 0;font-size:.9em;width:5.4em}
+.spec figure b{font-weight:600;width:4.9em}.spec figure span{width:4.9em;text-align:center;background:#17171a;color:#fff;padding:.55em 0;font-size:.9em;width:5.4em}
 .spec>p{margin-top:clamp(28px,4vw,54px);max-width:62ch}
 
 /* Try it, and the note it makes */
 .try{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:40px clamp(32px,7vw,130px);align-items:center}
 .try p{margin:18px 0 24px;max-width:44ch;color:#cfc9d0}.try p.end{color:var(--dim);font-size:15px;margin-bottom:0}
-kbd{font:500 .9em var(--mono);background:var(--up);padding:2px 7px;border-radius:5px;white-space:nowrap}
-.note{position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+kbd{font:500 .9em var(--mono);background:var(--up);padding:2px 7px;white-space:nowrap}
+.note{position:relative;background:#0f0d10;border:1px solid var(--line);overflow:hidden}
 .note:focus{outline:0}.note.wait .ln{opacity:0}
-.note.got{border-color:var(--hot)}.note.got #whose{background:var(--hot);color:var(--deep);border-radius:12px;padding:3px 11px}
-.ln{display:block;min-height:1.7em}.ln.yours{width:max-content;transform-origin:0 50%;background:var(--hot);border-radius:5px;margin-left:-8px;padding:0 8px;color:var(--deep)}.ln.yours *{color:var(--deep);font-weight:600}
-#fly{position:fixed;left:0;top:0;z-index:29;display:flex;align-items:center;overflow:hidden;pointer-events:none;border-radius:5px;color:var(--deep);font-family:var(--mono);font-weight:600;white-space:pre}
+.note.got{border-color:var(--hot)}.note.got #whose{background:var(--hot);color:var(--deep);padding:3px 11px}
+.ln{display:block;min-height:1.7em}.ln.yours{width:max-content;transform-origin:0 50%;background:var(--hot);margin-left:-8px;padding:0 8px;color:var(--deep)}.ln.yours *{color:var(--deep);font-weight:600}
+#fly{position:fixed;left:0;top:0;z-index:29;display:flex;align-items:center;overflow:hidden;pointer-events:none;color:var(--deep);font-family:var(--mono);font-weight:600;white-space:pre}
 .note .bar{height:46px;border-bottom:1px solid var(--line);color:var(--dim);padding-inline:18px;justify-content:space-between;font-family:var(--mono)}
 .note pre{padding:18px 20px;font-size:13px;line-height:1.7;overflow:auto;height:470px;color:#eeeaef}
 .k{color:#ff8df5}.s{color:#cfe6ff}
 
 /* Inspector */
-.insp{background:#fff;color:#17171a}
 .insp header{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px clamp(32px,7vw,130px);align-items:end;margin-bottom:clamp(32px,4vw,60px)}
 .insp header p{color:#4d4852;max-width:50ch}
-.lab{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr);border:1px solid #d9d5da}
+.lab{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr);border:1px solid #d9d5da;overflow:hidden}
 .see{min-height:270px;display:grid;place-items:center;position:relative;background:#f3c74a}
 .see>b{background:#17171a;color:#fff;font-weight:500}
 .see .pencil{position:absolute;left:14px;bottom:14px;width:44px;height:44px}
@@ -144,32 +145,64 @@ kbd{font:500 .9em var(--mono);background:var(--up);padding:2px 7px;border-radius
 .sent{border-left:1px solid #d9d5da;padding:24px;font:14px/1.75 var(--mono);color:#4d4852;align-self:stretch;align-content:center;min-height:120px}
 .sent s{color:#85858c}
 
-/* iPhone */
-.ios{background:#1560e8;color:#fff;padding-bottom:0;display:grid;grid-template-columns:minmax(0,1fr) 290px minmax(0,1fr);gap:30px clamp(28px,5vw,90px);align-items:end}
-.ios h2{align-self:start}.ios>div:last-child{padding-bottom:clamp(40px,7vw,110px);display:grid;gap:16px;max-width:38ch}
+/* Your phone: the web app over Wi-Fi, beside an iOS app */
+.wifi{grid-column:span 7;background:#ffd3fa;color:var(--deep)}.ios{grid-column:span 5;background:#1560e8;color:#fff}
+.wifi,.ios{padding:clamp(28px,3.6vw,60px) clamp(18px,3.4vw,56px) 0;display:flex;flex-direction:column;gap:34px}
+.wifi h2,.ios h2,.half h2{font-size:clamp(28px,2.9vw,46px)}
+.words{display:grid;gap:14px;max-width:46ch}.wifi code{color:#8d007f}
+.link{display:grid;grid-template-columns:264px minmax(0,1fr);align-items:end;margin-top:auto;height:440px}
+.web{align-self:end;z-index:1}.web>strong,.web>p{display:block}.web>p{font-size:17px;font-weight:600;margin:10px 0 6px}
+.web .url{position:absolute;left:16px;right:16px;top:16px;height:32px;border-radius:16px;background:#ececef;color:#5c5c63;text-align:center;font-size:13px;line-height:32px}
+.web .pic{height:128px;margin-top:10px;background:radial-gradient(ellipse at 50% 112%,#c08e12 0 38%,transparent 38.5%),#e9b92e;position:relative}
+.web .pic::before{content:"";position:absolute;left:50%;top:26px;width:62px;height:76px;margin-left:-36px;background:linear-gradient(90deg,#2f6cf0 62%,#1f56c9 62%);border-radius:4px 4px 15px 15px}
+.web .pic::after{content:"";position:absolute;left:50%;top:40px;width:26px;height:36px;margin-left:20px;border:8px solid #1f56c9;border-radius:0 18px 18px 0;border-left:0}
+.web u{display:block;text-align:center;text-decoration:none;background:#17171a;color:#fff;padding:9px;font-weight:500}
+.web .pencil{position:absolute;left:12px;bottom:14px;width:44px;height:44px}.web .tray{left:64px;font-size:13px}
+#lamp{background:var(--busy);transition:background .3s}.paired #lamp{background:var(--done)}
+.code{position:absolute;left:12px;right:12px;top:96px;padding:15px 16px;font-size:14px;line-height:1.35}
+.code output{display:block;height:44px;margin-top:11px;border-radius:12px;background:rgba(255,255,255,.14);font:600 21px/44px var(--mono);letter-spacing:.2em;text-align:center}
+.term{position:relative;height:330px;margin:0 0 40px -30px;background:#101012;color:#e9e9ec;border:1px solid #38383d}
+.term .bar{padding-left:46px;color:#a3a3a9;border-bottom:1px solid #26262a}
+.term ol{padding:14px 18px 14px 46px;font:13px/1.6 var(--mono);display:grid;gap:11px}.term li{overflow-wrap:anywhere}.term li:first-child{color:#a3a3a9}
+.term mark{background:var(--hot);color:var(--deep);font-weight:600;padding:1px 6px}
+.ios .phone{width:290px;max-width:100%;margin:auto auto 0}
 .phone{height:440px;border-radius:40px 40px 0 0;background:#fff;border:7px solid #3a3a3e;border-bottom:0;position:relative;color:#17171a;padding:66px 16px 0;font-size:14px;box-shadow:0 0 0 1px #5a5a60}
-.phone .glass{position:absolute;left:50%;top:12px;translate:-50% 0;white-space:nowrap;font-size:12px;padding:8px 14px;border-radius:18px;display:flex;gap:7px;align-items:center}
-.phone .glass::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--busy)}
+.ios .glass{position:absolute;left:50%;top:12px;translate:-50% 0;white-space:nowrap;font-size:12px;padding:8px 14px;border-radius:18px;display:flex;gap:7px;align-items:center}
+.ios .glass::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--busy)}
 .phone strong{font-size:22px;letter-spacing:-.02em}
 .phone li{display:flex;justify-content:space-between;padding:12px 8px;border-bottom:1px solid #ececef}
 .phone li.cut{outline:2px solid var(--blue);background:rgba(10,132,255,.1)}
 .memo{position:absolute;left:8px;right:8px;bottom:12px;background:#1c1c1f;color:#fff;border-radius:18px;padding:13px 14px;line-height:1.35}
 .memo span{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:13px;color:#bdbdc3}
 .memo b{background:var(--blue);color:#fff;border-radius:14px;padding:4px 13px;font-weight:500}
-.rest{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:64px clamp(32px,8vw,150px)}
-.rest p{margin-top:16px;color:#cfc9d0;max-width:52ch}.rest pre{margin-top:26px}.rest h2{font-size:clamp(28px,3vw,44px)}
-.block{background:#1b181c;border-radius:8px;padding:17px 19px;font-size:13px;line-height:1.8;overflow-x:auto}
+/* Two at a time */
+.half{grid-column:span 6;padding:clamp(18px,2.2vw,34px) clamp(18px,2.2vw,34px) clamp(28px,3vw,46px);display:flex;flex-direction:column}
+.half>:first-child{height:310px;margin-bottom:clamp(26px,2.8vw,42px)}.half p{color:#cfc9d0}.half h2+p{margin-top:12px;max-width:52ch}
+.card{position:relative;background:#fff;color:#17171a;padding:26px 24px;overflow:hidden}
+.file .issue>p{display:flex;justify-content:space-between;color:#6b6b72;font-size:14px}.issue>p span{background:#ececef;padding:1px 10px}
+.issue>b{display:block;font-size:23px;line-height:1.2;letter-spacing:-.02em;margin:12px 0 20px;font-weight:600}
+.issue>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:20px;align-items:center}
+.issue i{display:grid;gap:8px;font:600 19px/1.2 var(--sans);border:2px solid var(--blue);background:rgba(10,132,255,.08);padding:18px}.issue u{text-decoration:none;font:500 14px var(--sans);background:#17171a;color:#fff;padding:9px 12px;width:max-content}
+.issue div p{font:13px/1.8 var(--mono);color:#4d4852;overflow-wrap:anywhere}
+.many .pic{position:absolute;right:0;top:0;bottom:0;width:30%;height:auto}
+.half .mark{position:relative;width:max-content;max-width:calc(70% - 30px);color:#5f5f66;margin:0 0 16px -8px;padding:7px 9px;box-shadow:inset 0 0 0 1.5px #0064d2;background:rgba(10,132,255,.08)}
+.mark::after{content:attr(data-n);position:absolute;left:100%;bottom:0;width:24px;height:24px;background:#0064d2;color:#fff;font:700 13px/24px var(--sans);text-align:center}
+.mark b{font-size:23px;line-height:1.1;letter-spacing:-.02em;color:#17171a}.mark u{display:block;text-decoration:none;background:#17171a;color:#fff;padding:8px 16px;font-weight:500}
+.card.off .mark{box-shadow:none;background:none}.card.off .mark::after{display:none}
+.card .pencil{position:absolute;left:14px;bottom:14px;width:44px;height:44px}
+.safe{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:30px clamp(32px,6vw,110px)}
+.safe dl div{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr);gap:4px 24px;border-top:1px solid var(--line);padding:17px 0}.safe dl div:last-child{padding-bottom:0}
 .rest dl{margin-top:22px}.rest dl div{border-top:1px solid var(--line);padding:16px 0}
 dt{font-weight:600;margin-bottom:3px}dd{color:var(--dim)}
 
 /* Set up, by platform */
-.set{background:#fff;color:#17171a}
+.set,.insp{background:#fff;color:#17171a}
 .set>p{margin-top:16px;color:#4d4852;max-width:56ch;font-size:18px}
 .set section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:48px clamp(24px,3.6vw,64px);margin-top:clamp(36px,4.5vw,68px)}
 .set article{border-top:4px solid #17171a;padding-top:18px;display:flex;flex-direction:column}
 .set h3{font-size:clamp(25px,2.2vw,34px);letter-spacing:-.03em;font-weight:600;line-height:1.1}
 .set article>p{color:#5b5660;margin-top:6px;min-height:3.1em}
-.run{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#17171a;color:#fff;border-radius:10px;padding:6px 6px 6px 16px;font:500 15px var(--mono);margin:18px 0 8px;min-height:56px}
+.run{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#17171a;color:#fff;padding:6px 6px 6px 16px;font:500 15px var(--mono);margin:18px 0 8px;min-height:56px}
 .run .btn{padding-inline:15px}
 .set ol{counter-reset:n}.set li{counter-increment:n;position:relative;padding:14px 0 14px 34px;border-bottom:1px solid #dedae0;color:#3c3840}
 .set li::before{content:counter(n);position:absolute;left:4px;font-weight:600;color:#b8009f}
@@ -196,16 +229,16 @@ footer span{flex:1 1 260px}footer nav{display:flex;gap:22px}
 #told{position:fixed;z-index:20;left:74px;bottom:16px;height:44px;border:0;padding:0 18px;font-size:14px}
 [hidden]{display:none!important}
 
-@media(min-width:1700px){.stage{height:760px;background:linear-gradient(var(--hot) 0 430px,var(--bg) 430px)}.app{height:680px}.pic{height:450px}.view{font-size:18px}.item{padding:34px;gap:40px}.item h4{font-size:36px}.price{font-size:23px}.buy{width:132px}.cli{height:290px}.cli ol{font-size:16px}}
-@media(max-width:1000px){.set section{grid-template-columns:repeat(2,minmax(0,1fr))}.set .soon{grid-column:span 2}.set article>p{min-height:0}.app{width:76%}.item p{display:none}.line{flex-wrap:wrap}.lab{grid-template-columns:repeat(2,minmax(0,1fr))}.see{grid-column:span 2;min-height:210px}.spec section{grid-template-columns:repeat(2,minmax(0,1fr))}.spec figure{grid-column:span 2;order:-1;aspect-ratio:2.2}.ios{grid-template-columns:minmax(0,1fr) 270px}.ios h2{grid-column:span 2}.ios .phone{order:2}.line li button{font-size:14px}}
+@media(min-width:1700px){.stage{height:760px}.app{height:680px}.pic{height:450px}.view{font-size:18px}.item{padding:34px;gap:40px}.item h4{font-size:36px}.price{font-size:23px}.buy{width:132px}.cli{height:290px}.cli ol{font-size:16px}}
+@media(max-width:1000px){.set section{grid-template-columns:repeat(2,minmax(0,1fr))}.set .soon{grid-column:span 2}.set article>p{min-height:0}.app{width:76%}.item p{display:none}.line{flex-wrap:wrap}.lab{grid-template-columns:repeat(2,minmax(0,1fr))}.see{grid-column:span 2;min-height:210px}.spec section{grid-template-columns:repeat(2,minmax(0,1fr))}.spec figure{grid-column:span 2;order:-1;aspect-ratio:2.2}.wifi,.ios,.half{grid-column:1/-1}.safe{grid-template-columns:minmax(0,1fr)}.ios{display:grid;grid-template-columns:minmax(0,1fr) 290px;align-items:end}.ios .words{align-self:start}.line li button{font-size:14px}}
 @media(max-width:680px){h1{font-size:clamp(34px,11.3vw,80px)}
-.say,.try,.insp header,.rest,.set section,.ios{grid-template-columns:minmax(0,1fr)}
+.say,.try,.insp header,.safe,.set section,.ios{grid-template-columns:minmax(0,1fr)}
 .set .soon{grid-column:auto}.top nav{gap:18px}.top nav a:nth-of-type(-n+2){display:none}
+.link{grid-template-columns:minmax(0,1fr);height:auto;gap:22px}.web{order:2;width:264px;justify-self:center}.term{margin:0;height:300px}.term ol,.term .bar{padding-left:18px}.safe dl div{grid-template-columns:minmax(0,1fr)}.half>:first-child{height:auto;min-height:310px}.file>:first-child{min-height:0}
 .stage{height:680px}.app{width:calc(100% - 2*var(--pad));height:430px}.cli{left:var(--pad);width:auto;bottom:10px;height:216px}
 .item{grid-template-columns:minmax(0,1fr);gap:10px;padding:12px 18px}.pic{height:92px}.price{margin-top:4px}
 .line ol{flex:none;width:100%}.line li button{font-size:0;min-height:44px}
 .lab{grid-template-columns:minmax(0,1fr)}.see{grid-column:auto}.sent{border-left:0;border-top:1px solid #d9d5da}
-.ios{justify-items:center}.ios h2{grid-column:auto;justify-self:start}.ios>div:last-child{padding:0;order:0}.phone{width:280px;order:3}
 .try .note{order:2}.note pre{height:360px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}html{scroll-behavior:auto}.cur{display:none}}
 </style>
@@ -213,9 +246,9 @@ footer span{flex:1 1 260px}footer nav{display:flex;gap:22px}
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="p" viewBox="0 0 24 24"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol><symbol id="logo" viewBox="2 2 12.4 12.4"><path fill="currentColor" d="M2 2h7v7H2zM4 4v3h3V4zM10.4 6.4a4 4 0 1 1-4 4h2a2 2 0 1 0 2-2z"/></symbol></svg>
 <main>
-<header>
+<header class="band hero">
   <div class="top">
-    <nav aria-label="Page"><b><svg width="28.6" height="28.6" aria-hidden="true"><use href="#logo"/></svg>taglio</b><a href="#try">Try it</a><a href="#note">The note</a><a href="#setup">Set up</a><a href="https://github.com/hankatt/taglio">GitHub</a></nav>
+    <nav aria-label="Page"><b><svg width="28.6" height="28.6" aria-hidden="true"><use href="#logo"/></svg>taglio</b><a href="#try">Try it</a><a href="#phone">On your phone</a><a href="#setup">Set up</a><a href="https://github.com/hankatt/taglio">GitHub</a></nav>
     <h1>Point at <em>it.</em><br>Claude changes it.</h1>
     <div class="lead"><p>taglio puts a pencil in your running app. Slice the part you mean, write a note, and Claude Code makes the change in your code. For web and iOS.</p>
       <div><a class="btn" href="#setup">Set it up</a><button class="btn" data-slice><svg width="17" height="17" aria-hidden="true"><use href="#p"/></svg>Slice this page</button></div></div>
@@ -253,7 +286,7 @@ footer span{flex:1 1 260px}footer nav{display:flex;gap:22px}
     <article><h3>Web</h3><p>Vite, Next.js, Create React App or plain HTML. Run this in the project's folder.</p>
       <div class="run"><span>npx @taglio/cli init</span><button class="btn" data-copy>Copy</button></div>
       <ol><li><b>Start your dev server</b>Open the app. The pencil is in the bottom left corner.</li><li><b>Type <code>/taglio</code> in Claude Code</b>Open it in the same folder. The dot on the pencil turns green.</li><li><b>Press the pencil and slice</b>Write the note and press Enter.</li></ol>
-      <small>Needs Node 18 or later. Slicing takes a mouse or trackpad for now.</small></article>
+      <small>Needs Node 18 or later. <a href="#phone">Slice on your phone</a> over Wi-Fi too.</small></article>
     <article><h3>iOS</h3><p>SwiftUI or UIKit. Run this in the folder with your .xcodeproj.</p>
       <div class="run"><span>npx @taglio/cli init</span><button class="btn" data-copy>Copy</button></div>
       <ol><li><b>Run the app from Xcode</b>In the simulator or on your iPhone, over the cable or Wi-Fi.</li><li><b>Type <code>/taglio</code> in Claude Code</b>Open it in the same folder.</li><li><b>Hold three fingers on the screen</b>Or shake the phone. Slice, write the note and press Send.</li></ol>
@@ -283,6 +316,28 @@ footer span{flex:1 1 260px}footer nav{display:flex;gap:22px}
     <p class="end"><kbd>Alt+Shift+S</kbd> works too, and <kbd>Esc</kbd> cancels. This demo sends nothing. The note only appears here.</p></div>
 </section>
 
+<section class="band wifi" id="phone">
+  <div class="words"><h2>Slice it on your phone.</h2>
+    <p>Open your web app on a phone on the same Wi-Fi. Pair it once with a code from your terminal, then slice with a finger.</p>
+    <p>Phones are off until you run <code>npx taglio watch --lan</code>. A phone stays paired for 30 days. <a href="https://github.com/hankatt/taglio#on-your-phone">Read how</a></p></div>
+  <div class="link" id="link">
+    <div class="phone web" role="group" aria-label="Example: your web app on a phone">
+      <span class="url">my-mac.local:5173</span>
+      <strong>Harbour cup</strong><div class="pic"></div><p>€28</p><u>Add to bag</u>
+      <div class="glass code" id="code" hidden><span>Type the code your terminal shows.</span><output id="digits"></output></div>
+      <span class="pencil"><svg width="20" height="20" aria-hidden="true"><use href="#p"/></svg><i class="dot" id="lamp"></i></span>
+      <div class="glass tray new" id="ask-pair"><span>Not paired</span><button id="pair">Pair</button></div>
+    </div>
+    <div class="win term"><div class="bar"><i><b></b></i>Terminal</div><ol id="says" aria-live="polite"></ol></div>
+  </div>
+</section>
+<section class="band ios">
+  <div class="words"><h2>In an iOS app, hold three fingers down.</h2>
+    <p>SwiftUI or UIKit, in the simulator or on a real phone. Notes carry accessibility labels, identifiers and the view controllers up to that screen.</p>
+    <p>The app never opens a network connection. Your Mac collects notes over the connection Xcode installs the app with.</p></div>
+  <div class="phone" role="img" aria-label="An iPhone app with one list row sliced and a note addressed to Claude"><span class="glass">Processing</span><strong>Orders</strong><ul><li>Harbour cup <span>€28</span></li><li class="cut">Tide bowl <span>€34</span></li><li>Pebble plate <span>€22</span></li></ul><div class="memo">Show the delivery date under the name<span>To Claude <b>Send</b></span></div></div>
+</section>
+
 <section class="band insp">
   <header><h2>Tune it in the inspector. Send the values.</h2>
     <p>Change CSS in your browser's Styles panel as you always do. The pencil counts the changes. Press Send, and Claude Code writes them to your code. If a token or utility class sets the value, Claude changes it there.</p></header>
@@ -296,28 +351,33 @@ footer span{flex:1 1 260px}footer nav{display:flex;gap:22px}
   </div>
 </section>
 
-<section class="band ios">
-  <h2>On iPhone, hold three fingers down.</h2>
-  <div class="phone" role="img" aria-label="An iPhone app with one list row sliced and a note addressed to Claude"><span class="glass">Processing</span><strong>Orders</strong><ul><li>Harbour cup <span>€28</span></li><li class="cut">Tide bowl <span>€34</span></li><li>Pebble plate <span>€22</span></li></ul><div class="memo">Show the delivery date under the name<span>To Claude <b>Send</b></span></div></div>
-  <div><p>SwiftUI or UIKit, in the simulator or on a real phone. The screen freezes, you slice it and write the note.</p>
-    <p>Notes carry accessibility labels, identifiers and the view controllers up to that screen.</p>
-    <p>The app never opens a network connection. Your Mac collects notes over the connection Xcode installs the app with.</p></div>
+<section class="band half many">
+  <div class="card" role="group" aria-label="Example: three things marked on a page">
+    <div class="pic"><svg viewBox="50 60 160 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="none" stroke="#1f56c9" stroke-width="15" d="M160 98c44-8 48 62-4 58"/><path fill="#2f6cf0" d="M66 76h98l-8 104c-1 10-8 14-16 14H90c-8 0-15-4-16-14z"/><path fill="#1f56c9" d="M130 76h34l-8 104c-1 10-8 14-16 14h-20c10-30 12-70 10-118z"/><ellipse cx="115" cy="76" rx="49" ry="12" fill="#8fb3ff"/><ellipse cx="115" cy="78" rx="41" ry="8.500" fill="#3b2417"/></svg></div>
+    <p class="mark" data-n="1"><b>Harbour cup</b></p>
+    <p class="mark" data-n="2">Stoneware, glazed by hand. Holds 30 cl.</p>
+    <p class="mark" data-n="3"><u>Add to bag</u></p>
+    <span class="pencil"><svg width="20" height="20" aria-hidden="true"><use href="#p"/></svg><i class="dot"></i></span>
+    <div class="glass tray new" id="batch"><span id="batch-t" role="status">3 annotations</span><button id="all">Send all</button></div>
+  </div>
+  <h2>Mark several things. Send them together.</h2>
+  <p>Press Add in place of Send and the slice stays on the page with a number. Claude gets each one as its own note, and you can cancel any it hasn't started.</p>
+</section>
+<section class="band half file">
+  <div class="card issue" role="img" aria-label="Example: a Linear issue made from a note"><p>ENG-142 <span>Todo</span></p><b>Full width, and more air above it</b><div><i>€28<u>Add to bag</u></i><p>src/ProductCard.jsx<br>div.details &gt; button.buy<br>product-page, 4be1f07</p></div></div>
+  <h2>Not for now? File it.</h2>
+  <p>Name a command and taglio runs it for each note. The Linear recipe files an issue with the screenshot, the elements, the errors and the full note. On iOS, a menu beside the note sends it to Claude or to Linear. <a href="https://github.com/hankatt/taglio/blob/main/docs/recipes/linear.md">Set up Linear</a></p>
 </section>
 
-<section class="band rest">
-  <div><h2>It stays on your machine.</h2>
-    <dl>
-      <div><dt>Development builds only</dt><dd>The pencil never ships. An iOS release build gets an empty module.</dd></div>
-      <div><dt>Local pages only</dt><dd>The web watch listens on <code>127.0.0.1</code>. Other sites get a 403 unless you list them.</dd></div>
-      <div><dt>Plain files</dt><dd>Notes are JSON and pictures in <code>.taglio/</code>, which git ignores. taglio itself sends nothing over the internet. Claude Code reads them like other project files.</dd></div>
-      <div><dt>Claude asks first</dt><dd><code>/taglio</code> tells Claude to ask before anything beyond changing the app, like deleting files, pushing or deploying.</dd></div>
-    </dl></div>
-  <div><h2>Not for now? File it.</h2>
-    <p>Name a command and taglio runs it for each note. The Linear recipe files an issue with the screenshot, the elements, the errors and the full note.</p>
-    <p>On iOS, a menu beside the note sends it to Claude or to Linear.</p>
-    <pre class="block" tabindex="0">// .taglio/config.json
-{ "onNote": "LINEAR_TEAM=ENG node
-  node_modules/@taglio/cli/docs/recipes/linear.mjs" }</pre></div>
+<section class="band safe">
+  <h2>It stays on your machine.</h2>
+  <dl>
+    <div><dt>Development builds only</dt><dd>The pencil never ships. An iOS release build gets an empty module.</dd></div>
+    <div><dt>Local pages only</dt><dd>The web watch listens on <code>127.0.0.1</code> until you turn on phones. Other sites get a 403 unless you list them.</dd></div>
+    <div><dt>Phones pair first</dt><dd>A code works once, for five minutes. The connection is plain HTTP, like your dev server's, so use a network you trust.</dd></div>
+    <div><dt>Plain files</dt><dd>Notes are JSON and pictures in <code>.taglio/</code>, which git ignores. taglio itself sends nothing over the internet. Claude Code reads them like other project files.</dd></div>
+    <div><dt>Claude asks first</dt><dd><code>/taglio</code> tells Claude to ask before anything beyond changing the app, like deleting files, pushing or deploying.</dd></div>
+  </dl>
 </section>
 
 <section class="band get">
@@ -606,6 +666,69 @@ $('post').onclick = () => {
 }
 RULES.forEach((_, i) => $('r' + i).addEventListener('input', tune))
 tune()
+
+// ---- Pairing a phone, with the lines the watch prints.
+let turn = 0
+const wait = (ms) => new Promise((done) => setTimeout(done, still ? 0 : ms))
+const print = (html) => {
+  const li = document.createElement('li')
+  li.innerHTML = html
+  $('says').append(li)
+  if (!still) li.animate([{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }], { duration: 300, easing: 'ease-out' })
+}
+const unpair = () => {
+  turn++
+  $('link').classList.remove('paired')
+  $('code').hidden = true
+  $('says').innerHTML = '<li>$ npx taglio watch --lan</li><li>◆ Phones on the same Wi-Fi can pair. Open your app there at my-mac.local.</li>'
+  $('ask-pair').firstElementChild.textContent = 'Not paired'
+  $('pair').textContent = 'Pair'
+}
+$('pair').onclick = async () => {
+  if ($('link').classList.contains('paired')) return unpair()
+  unpair()
+  const mine = turn, code = String(Math.floor(Math.random() * 1e6)).padStart(6, '0')
+  $('digits').textContent = ''
+  $('code').hidden = false
+  pop($('code'), .8)
+  await wait(500)
+  if (mine !== turn) return
+  print(`◆ iPhone at 192.168.1.31 wants to send notes. If that's yours, type this code on it: <mark>${code}</mark>`)
+  await wait(1100)
+  for (let i = 1; i <= 6; i++) {
+    if (mine !== turn) return
+    $('digits').textContent = code.slice(0, i)
+    await wait(170)
+  }
+  await wait(350)
+  if (mine !== turn) return
+  $('code').hidden = true
+  $('link').classList.add('paired')
+  $('ask-pair').firstElementChild.textContent = 'Paired'
+  $('pair').textContent = 'Again'
+  pop($('ask-pair'), .9)
+  print('◆ Paired: iPhone at 192.168.1.31.')
+}
+unpair()
+
+// ---- Three annotations, sent at once.
+$('all').onclick = async () => {
+  const say = (text, colour) => {
+    $('batch-t').textContent = text
+    $('batch').style.setProperty('--c', colour)
+    $('batch').classList.toggle('new', !colour)
+    pop($('batch'), .9)
+  }
+  $('all').hidden = true
+  document.querySelector('.many .card').classList.add('off')
+  for (const [text, colour, ms] of [['Sent 3 annotations', 'var(--blue)', 1300], ['Processing 1 of 3', 'var(--busy)', 1300], ['Done 3 annotations', 'var(--done)', 2600]]) {
+    say(text, colour)
+    await new Promise((done) => setTimeout(done, ms))
+  }
+  document.querySelector('.many .card').classList.remove('off')
+  $('all').hidden = false
+  say('3 annotations', '')
+}
 
 document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
   try { await navigator.clipboard.writeText('npx @taglio/cli init'); b.textContent = 'Copied' }
