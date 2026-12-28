@@ -34,7 +34,8 @@ Run everything from the project root.
 
 Each note is a line of JSON with `id`, `note`, `url`, `json` and `image`.
 
-1. Mark it: `__TAGLIO__ status <id> processing`. The tray shows Processing.
+1. Mark it: `__TAGLIO__ status <id> processing`. The tray shows Processing. If the command says the
+   user cancelled the note, skip it and go on to the next.
 2. Read the file at `json`. It has the note, the page URL and title, the slice's rectangle and
    `elements`: each element under the slice with its selector, text and computed styles (font,
    color, background, margin, padding, opacity). In a development build of React, Vue or Svelte
@@ -55,6 +56,19 @@ Each note is a line of JSON with `id`, `note`, `url`, `json` and `image`.
    `__TAGLIO__ status <id> done "Header link now yellow (#ffd60a)"`. If you couldn't do it, mark
    it `failed` with the reason, and say more in the chat.
 6. Reply in the chat in a line or two: what you changed, and anything the user should check.
+
+### Cancelled notes
+
+The user can cancel any note you haven't started. The watch then prints
+`{"cancelled": "<id>", "note": "..."}`, and `__TAGLIO__ status` refuses that id. So mark each note
+Processing only when you start it, not several at once, or they can't be cancelled.
+
+### Annotations sent together
+
+A note with `annotation`, like `{"number": 2, "of": 3}`, is one of several the user marked on the page
+and sent at once. Each arrives as its own line, with its own id, slice and pictures. Mark, change
+and finish each one by itself, in order. They were written together, so one may refer to another by
+its number.
 
 ### Style changes from the inspector
 

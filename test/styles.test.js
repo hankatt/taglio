@@ -220,3 +220,15 @@ test('edits that could not be sent come back, with any made since', () => {
     { property: 'color', before: null, after: 'red' }
   ])
 })
+
+test('sent edits can be listed again after a reload, with any made since', () => {
+  const list = [{ selector: '.a', within: [], file: null, changes: [{ property: 'gap', before: '1px', after: '4px' }], onPage: true }]
+  const a = rule('.a', 'gap: 1px; color: blue;')
+  const watch = watchOf({ sheets: [sheet(a)] }, memory(), { path: () => '/' })
+  watch.scan(true)
+  watch.restore(list, '/')
+  assert.deepEqual(watch.edits().map((e) => [e.changes, e.onPage]), [[list[0].changes, false]])
+  a.style.cssText = 'gap: 1px; color: red;'
+  watch.scan(true)
+  assert.equal(count(watch.edits()), 2)
+})

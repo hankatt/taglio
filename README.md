@@ -47,6 +47,19 @@ Then:
 You can start slicing before step 2. Notes wait in the browser, through reloads, and go to the
 terminal as soon as it connects.
 
+#### Sending several at once
+
+Press Add instead of Send, and the slice stays on the page with a number on its corner. Slice the
+next thing, and press Send all when you've marked everything. Claude Code gets each as a note of its
+own, in order. Once you have an annotation, Enter adds and Cmd+Enter (Ctrl+Enter on Windows and
+Linux) sends them all. Before you send, press a number to change or remove its note. Esc stops slicing and
+keeps your annotations, so you can use the page and press the pencil again to add more. They stay
+through a reload, in the same tab. Clear and Remove can be undone for 6 seconds.
+
+Once sent, they share one bar in the tray, like "Processing 2 of 4". Press it to see each one, and to
+cancel any that Claude hasn't started. A single note has a cross for that too. An `onNote` command has already run by then, so cancelling
+doesn't take back an issue it filed.
+
 #### Sending CSS from the inspector
 
 Change values in your browser's Styles panel as usual. The pencil bumps and a badge counts the
@@ -86,7 +99,7 @@ to install the app. A release build gets an empty module. See [ios/README.md](io
 `npx taglio watch` connects the page to any terminal. In an Xcode project, which has no
 `package.json` to install taglio into, use `npx @taglio/cli watch` and `npx @taglio/cli status`
 instead. In a terminal you read, it prints each note with the paths to its details and picture. When another program reads its output, it prints one
-line of JSON per note:
+line of JSON per note, and a line like `{"cancelled": "<id>", "note": "..."}` when one is cancelled in the page:
 
 ```json
 {"id":"2026-10-22T19-43-44-465Z","note":"Make the heading magenta","url":"/","json":".taglio/2026-10-22T19-43-44-465Z.json","image":".taglio/2026-10-22T19-43-44-465Z.png"}
@@ -114,7 +127,7 @@ its files in `TAGLIO_ID`, `TAGLIO_NOTE_JSON`, `TAGLIO_IMAGE` and `TAGLIO_SCREENS
 command itself, so nothing typed in a note can change what runs. To show its progress in the
 tray, the command runs `node "$TAGLIO_BIN" status <id> <state> [message]`. A note it leaves
 without a status is handed to it again the next time `taglio watch` starts. Its output goes to
-stderr, so the watch's own output stays one line of JSON per note.
+stderr, so the watch's own output stays lines of JSON.
 
 [docs/recipes/linear.md](docs/recipes/linear.md) is one such command, which files each note as a
 Linear issue.

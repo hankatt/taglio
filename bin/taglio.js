@@ -83,7 +83,8 @@ function watch() {
     return
   }
 
-  const server = createServer({ root, port, onNote: say })
+  const onCancel = (line) => process.stdout.write(human ? `\n○ Cancelled: ${line.note || '(no note)'}\n` : JSON.stringify(line) + '\n')
+  const server = createServer({ root, port, onNote: say, onCancel })
   server.on('error', (error) => {
     if (error.code === 'EADDRINUSE') {
       console.error(`taglio: port ${port} is taken. Another \`taglio watch\` may already be running for this project, or another program uses the port. Use --port to pick another, and the same port in the app's mount({ port }).`)
@@ -108,7 +109,12 @@ function status() {
     console.error('Usage: taglio status <id> <processing|done|failed> [message]')
     process.exit(1)
   }
-  setStatus(root, id, state, rest.join(' '))
+  // Claude marks a note before starting it, so this is where it finds out that
+  // one was cancelled while it was busy.
+  if (!setStatus(root, id, state, rest.join(' '))) {
+    console.error(`${id}: the user cancelled this note. Skip it, and undo anything you've already changed for it.`)
+    process.exit(1)
+  }
   console.log(`${id}: ${state}`)
 }
 

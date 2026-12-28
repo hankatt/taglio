@@ -12,11 +12,12 @@ async function withServer(fn) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'taglio-'))
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'demo-app' }))
   const notes = []
-  const server = createServer({ root, port: 0, onNote: (n) => notes.push(n) })
+  const cancels = []
+  const server = createServer({ root, port: 0, onNote: (n) => notes.push(n), onCancel: (c) => cancels.push(c) })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}`
   try {
-    await fn({ root, base, notes })
+    await fn({ root, base, notes, cancels })
   } finally {
     server.close()
   }
@@ -179,5 +180,107 @@ test('style changes are saved with their files from the root, counted for the te
     assert.equal(saved.styleChanges[0].changes[0].after, '4px')
     assert.match(await (await fetch(`${base}/client/styles.js`)).text(), /createStyleWatch/)
     assert.match(await (await fetch(`${base}/client/glass.js`)).text(), /export function glass/)
+  })
+})
+
+test('an annotation says which of how many it is, in the file and on the line', async () => {
+  await withServer(async ({ root, base, notes }) => {
+    const ids = []
+    for (const number of [1, 2]) {
+      const res = await post(base, 'http://localhost:5173', { note: `n${number}`, elements: [], annotation: { number, of: 2 } })
+      ids.push((await res.json()).id)
+    }
+    assert.equal(new Set(ids).size, 2)
+    assert.deepEqual(notes.map((n) => n.annotation), [{ number: 1, of: 2 }, { number: 2, of: 2 }])
+    const saved = JSON.parse(fs.readFileSync(path.join(root, '.taglio', `${ids[1]}.json`), 'utf8'))
+    assert.deepEqual(saved.annotation, { number: 2, of: 2 })
+    await post(base, 'http://localhost:5173', { note: 'alone', elements: [] })
+    assert.equal('annotation' in notes[2], false)
+  })
+})
+
+test('a note can be cancelled until it is started, and the terminal hears of it once', async () => {
+  await withServer(async ({ root, base, notes, cancels }) => {
+    const origin = 'http://localhost:5173'
+    const cancel = (id, from = origin) =>
+      fetch(`${base}/cancel`, { method: 'POST', headers: { Origin: from, 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
+    await post(base, origin, { note: 'one', elements: [] })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await post(base, origin, { note: 'two', elements: [] })
+    const [one, two] = notes.map((n) => n.id)
+    assert.equal((await cancel(one, 'https://example.com')).status, 403)
+    assert.equal((await cancel('nothing')).status, 404)
+    assert.equal((await cancel('../package')).status, 404)
+    assert.equal((await (await cancel(one)).json()).state, 'cancelled')
+    await cancel(one)
+    assert.deepEqual(cancels, [{ cancelled: one, note: 'one' }])
+    assert.deepEqual(unhandled(root).map((n) => n.id), [two])
+    setStatus(root, two, 'processing')
+    assert.equal((await (await cancel(two)).json()).state, 'processing')
+    assert.equal(cancels.length, 1)
+    const cli = path.join(import.meta.dirname ?? path.dirname(new URL(import.meta.url).pathname), '../bin/taglio.js')
+    assert.throws(() => execFileSync('node', [cli, 'status', one, 'processing'], { cwd: root, stdio: 'pipe' }), /cancelled this note/)
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, '.taglio', `${one}.status.json`), 'utf8')).state, 'cancelled')
+  })
+})
+
+test('a note sent twice arrives once, under the name the page gave it', async () => {
+  await withServer(async ({ root, base, notes }) => {
+    const origin = 'http://localhost:5173'
+    const key = '2026-12-28T11-38-22-078Z-k3f9'
+    const first = await (await post(base, origin, { key, note: 'one', elements: [] })).json()
+    const second = await (await post(base, origin, { key, note: 'one', elements: [] })).json()
+    assert.deepEqual([first.id, second.id, notes.length], [key, key, 1])
+    assert.equal('key' in JSON.parse(fs.readFileSync(notes[0].json, 'utf8')), false)
+    for (const bad of ['config', '../package', `${key}/x`, 7]) {
+      const { id } = await (await post(base, origin, { key: bad, note: 'two', elements: [] })).json()
+      assert.match(id, /^\d{4}-[\dTZ-]+$/)
+    }
+    assert.equal(fs.existsSync(path.join(root, '.taglio', 'config.json')), false)
+  })
+})
+
+test('cancel leaves config.json alone and survives a note it cannot read', async () => {
+  await withServer(async ({ root, base, cancels }) => {
+    const dir = path.join(root, '.taglio')
+    fs.mkdirSync(dir)
+    fs.writeFileSync(path.join(dir, 'config.json'), '{}')
+    fs.writeFileSync(path.join(dir, 'broken.json'), '{')
+    const cancel = async (id) =>
+      (await fetch(`${base}/cancel`, { method: 'POST', headers: { Origin: 'http://localhost:5173' }, body: JSON.stringify({ id }) })).status
+    assert.deepEqual([await cancel('config'), await cancel('broken'), cancels.length], [404, 500, 0])
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['broken.json', 'config.json'])
+    assert.equal((await fetch(`${base}/health`)).status, 200)
+  })
+})
+
+test('a status is not set on a cancelled note, and is replaced on another', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'taglio-'))
+  assert.equal(setStatus(root, 'a', 'cancelled'), true)
+  assert.equal(setStatus(root, 'a', 'processing'), false)
+  assert.equal(setStatus(root, 'b', 'processing'), true)
+  assert.equal(setStatus(root, 'b', 'done', 'ok'), true)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, '.taglio', 'b.status.json'), 'utf8')).state, 'done')
+  assert.deepEqual(fs.readdirSync(path.join(root, '.taglio')).sort(), ['a.status.json', 'b.status.json'])
+})
+
+test('a status is written where the volume has no hard links', (t) => {
+  t.mock.method(fs, 'linkSync', () => {
+    throw Object.assign(new Error('not supported'), { code: 'ENOTSUP' })
+  })
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'taglio-'))
+  assert.equal(setStatus(root, 'a', 'cancelled'), true)
+  assert.equal(setStatus(root, 'a', 'processing'), false)
+  assert.equal(setStatus(root, 'b', 'processing'), true)
+  assert.equal(setStatus(root, 'b', 'done'), true)
+  assert.deepEqual(fs.readdirSync(path.join(root, '.taglio')).sort(), ['a.status.json', 'b.status.json'])
+})
+
+test('a note over the limit gets an answer rather than a dropped connection', async () => {
+  await withServer(async ({ base, notes }) => {
+    const res = await post(base, 'http://localhost:5173', { note: 'big', png: 'A'.repeat(41 * 1024 * 1024) })
+    assert.equal(res.status, 400)
+    assert.match((await res.json()).error, /too large/)
+    assert.equal(notes.length, 0)
   })
 })

@@ -9,15 +9,21 @@
 // - the URL, the window's size and settings (color scheme, language);
 // - errors and failed requests the page had before the slice.
 //
+// Add, rather than Send, keeps the slice on the page as a numbered annotation
+// and lets you slice the next thing. Send all sends each as a note of its own.
+// Once there are annotations, Enter adds and Cmd or Ctrl+Enter sends them all.
+//
 // The tray beside the pencil shows each note's status: Sent, Processing, Done.
+// Annotations sent together share one bar, which opens to list them, and one
+// Claude hasn't started can be cancelled there.
 //
 // CSS changed in the browser's inspector is counted in a badge on the pencil,
 // which bumps with each change, and has a Send button in the tray. It goes as
 // a note of its own (styles.js).
 //
-// A dot on the pencil shows whether a terminal is connected. Notes sent while
-// none is wait in the browser (IndexedDB, so a reload keeps them) and go as
-// soon as one connects.
+// A dot on the pencil shows whether a terminal is connected. Every note is
+// saved in the browser first (IndexedDB, so a reload keeps it) and sent from
+// there, at once or as soon as a terminal connects.
 //
 // Plain DOM rather than React, so it works with any framework and can't
 // disturb the page's own rendering.
@@ -27,6 +33,8 @@ import { arrive, glass, leave, settle, tinted } from './glass.js'
 import { count, createStyleWatch } from './styles.js'
 
 const BLUE = '#0a84ff'
+// Annotations kept on the page: darker, so the white number is easy to read.
+const NUMBER = '#0064d2'
 const MAGENTA = '#f0f'
 const Z = 2147483000
 const FONT = '-apple-system, system-ui, sans-serif'
@@ -286,17 +294,27 @@ function container(rect) {
 
 // Marks each element under `host` that lies wholly outside the slice (with
 // a little room around it), without marking inside one already marked, and
-// records its size. Returns the marked elements, to unmark afterwards.
+// records its size. An element outside it stays unmarked when something in it
+// reaches the slice, such as a page wrapper with height: 100%, whose box is
+// one window tall while its content runs on below. Returns the marked
+// elements, to unmark afterwards.
 const SKIP = 'data-taglio-skip'
 function markOutside(host, rect) {
   const pad = 24
   const marked = []
+  const isOutside = (r) => r.right < rect.x - pad || r.left > rect.x + rect.width + pad || r.bottom < rect.y - pad || r.top > rect.y + rect.height + pad
+  // Every element that touches the slice, and all it sits in.
+  const reaching = new Set([host])
+  for (const el of host.querySelectorAll('*')) {
+    const r = el.getBoundingClientRect()
+    if ((!r.width && !r.height) || isOutside(r) || el.closest('[data-taglio]')) continue
+    for (let up = el; up && !reaching.has(up); up = up.parentElement) reaching.add(up)
+  }
   const walker = document.createTreeWalker(host, NodeFilter.SHOW_ELEMENT)
   let node = walker.nextNode()
   while (node) {
     const r = node.getBoundingClientRect()
-    const outside = r.right < rect.x - pad || r.left > rect.x + rect.width + pad || r.bottom < rect.y - pad || r.top > rect.y + rect.height + pad
-    if (outside && (r.width || r.height) && !('taglio' in node.dataset)) {
+    if (!reaching.has(node) && isOutside(r) && (r.width || r.height) && !('taglio' in node.dataset)) {
       const inline = getComputedStyle(node).display === 'inline' ? 1 : 0
       node.setAttribute(SKIP, `${r.width},${r.height},${inline}`)
       marked.push(node)
@@ -383,6 +401,17 @@ function pageBackground() {
   return '#fff'
 }
 
+// The colors behind `host`, from the page's own to its parent's. A picture of
+// `host` alone would leave them out, and white text on a dark page would come
+// out as white on nothing.
+function colorsBehind(host) {
+  const colors = []
+  for (let el = host.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+    colors.unshift(getComputedStyle(el).backgroundColor)
+  }
+  return [pageBackground(), ...colors]
+}
+
 // Draws the element that holds `rect` (or `host`) and crops it to `rect`,
 // as a canvas. Each step is logged with its time into `log`, which goes with
 // the note, so a slow or failed capture shows where it stalled. Any image,
@@ -455,8 +484,89 @@ async function draw(rect, log, { host = container(rect), scale = Math.min(2, win
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(rect.width * scale)
   canvas.height = Math.round(rect.height * scale)
-  canvas.getContext('2d').drawImage(image, left * scale, top * scale, rect.width * scale, rect.height * scale, 0, 0, canvas.width, canvas.height)
+  const context = canvas.getContext('2d')
+  for (const color of colorsBehind(host)) {
+    context.fillStyle = color
+    context.fillRect(0, 0, canvas.width, canvas.height)
+  }
+  context.drawImage(image, left * scale, top * scale, rect.width * scale, rect.height * scale, 0, 0, canvas.width, canvas.height)
   return canvas
+}
+
+// What a slice sits in: the smallest element that covers it, and where in
+// that element it is. So the slice can be found again after the page scrolls.
+function anchorOf(slice) {
+  const host = container(slice)
+  const b = host.getBoundingClientRect()
+  const same = [b.left - slice.x, b.top - slice.y, b.width - slice.width, b.height - slice.height].every((d) => Math.abs(d) < 1.5)
+  return { host, x: slice.x - b.left, y: slice.y - b.top, width: slice.width, height: slice.height, same }
+}
+
+// Where an anchored slice is in the window now, or null when what it's in has
+// gone. A slice of exactly one element keeps that element's size.
+function find({ host, x, y, width, height, same }) {
+  if (!host.isConnected) return null
+  const b = host.getBoundingClientRect()
+  return same ? { x: b.left, y: b.top, width: b.width, height: b.height } : { x: b.left + x, y: b.top + y, width, height }
+}
+
+// Runs `read` with the overlay out of the way of elementFromPoint, so a slice
+// can be read while annotations and the slicing shade are on the page.
+function seeThrough(read) {
+  const own = [...document.querySelectorAll('[data-taglio]')].map((el) => [el, el.style.getPropertyValue('pointer-events')])
+  for (const [el] of own) el.style.setProperty('pointer-events', 'none', 'important')
+  try {
+    return read()
+  } finally {
+    for (const [el, value] of own) {
+      el.style.removeProperty('pointer-events')
+      if (value) el.style.setProperty('pointer-events', value)
+    }
+  }
+}
+
+// Everything a note says about its slice. What's on the page is read at once,
+// and the pictures are drawn after, one slice at a time, since drawing marks
+// elements on the page while it works. Returns the anchor, the `facts`, and
+// `pictures`, a promise of the rest.
+let drawing = Promise.resolve()
+function capture(slice) {
+  const now = Date.now()
+  const [anchor, elements] = seeThrough(() => [anchorOf(slice), nodesIn(slice).slice(0, 16).map(details)])
+  const facts = {
+    ...page(),
+    rect: { x: Math.round(slice.x), y: Math.round(slice.y), width: Math.round(slice.width), height: Math.round(slice.height) },
+    elements,
+    errors: before(errors, now),
+    failedRequests: before(failures, now)
+  }
+  const pictures = drawing.then(async () => {
+    // Wait a moment so the form is seen to close first. A timer rather than
+    // animation frames, which a background tab pauses.
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    const captureLog = []
+    // The slice gets 20 seconds and the whole window 10 more. If either
+    // fails or takes longer, the note still goes, with the reason.
+    let png = null
+    let captureError = null
+    try {
+      const host = anchor.host.isConnected ? { host: anchor.host } : {}
+      png = (await within(draw(find(anchor) || slice, captureLog, host), 20)).toDataURL('image/png')
+    } catch (error) {
+      captureError = String((error && error.message) || error)
+      console.warn('[taglio] screenshot failed', error)
+    }
+    let screenshot = null
+    let screenshotError = null
+    try {
+      screenshot = await within(renderScreen(find(anchor) || slice, captureLog), 10)
+    } catch (error) {
+      screenshotError = String((error && error.message) || error)
+    }
+    return { png, screenshot, captureError, screenshotError, captureLog }
+  })
+  drawing = pictures.catch(() => {})
+  return { anchor, facts, pictures }
 }
 
 // The whole window at its own size in CSS pixels, with the slice outlined,
@@ -475,10 +585,15 @@ async function renderScreen(slice, log) {
 const within = (work, seconds) =>
   Promise.race([work, new Promise((resolve, reject) => setTimeout(() => reject(new Error(`timed out after ${seconds}s`)), seconds * 1000))])
 
-// Notes waiting for a terminal, kept whole (picture included) in IndexedDB,
-// which holds far more than localStorage and survives a reload.
+// Every note not yet with the server, whole (pictures included), in IndexedDB,
+// which holds far more than localStorage and survives a reload. Where the
+// browser won't store one, it's kept in memory instead, until a reload.
+//
+// An annotation not sent yet is here too, with the tab it's in as `held`. A
+// note whose pictures are still being drawn has `drawn: false`.
 const outbox = {
   db: null,
+  memory: new Map(),
   open() {
     this.db = this.db || new Promise((resolve, reject) => {
       const req = indexedDB.open(KEY, 1)
@@ -494,12 +609,128 @@ const outbox = {
       const tx = db.transaction('notes', mode)
       const req = fn(tx.objectStore('notes'))
       tx.oncomplete = () => resolve(req && req.result)
-      tx.onerror = () => reject(tx.error)
+      tx.onerror = tx.onabort = () => reject(tx.error)
     })
   },
-  put: (note) => outbox.run('readwrite', (s) => s.put(note)),
-  all: () => outbox.run('readonly', (s) => s.getAll()),
-  remove: (key) => outbox.run('readwrite', (s) => s.delete(key))
+  // IndexedDB saves in its own time, and a reload can come first. So until it
+  // has, sessionStorage, which saves at once, has the notes without pictures.
+  early(change) {
+    try {
+      const notes = JSON.parse(sessionStorage.getItem(`${KEY}:early`)) || {}
+      if (!change) return Object.values(notes).map(({ note }) => note)
+      change(notes)
+      sessionStorage.setItem(`${KEY}:early`, JSON.stringify(notes))
+    } catch {}
+    return []
+  },
+  // Puts back what a reload interrupted, with the pictures if those were saved.
+  async recover() {
+    const notes = []
+    for (const note of this.early()) {
+      const saved = await this.get(note.key)
+      const { png, screenshot, captureError, screenshotError, captureLog } = saved?.payload || {}
+      const drawn = Boolean(saved) && saved.drawn !== false
+      notes.push(drawn ? { ...note, drawn, payload: { ...note.payload, png, screenshot, captureError, screenshotError, captureLog } } : note)
+    }
+    if (notes.length) await this.put(notes)
+  },
+  // All or none, so a batch is never half sent.
+  async put(notes) {
+    // Named, so that this only clears what it wrote. An annotation is saved
+    // again as it's sent, maybe before the first time has finished.
+    const by = newKey()
+    this.early((early) => {
+      for (const note of notes) {
+        early[note.key] = { by, note: note.payload.rect ? { ...note, drawn: false, payload: { ...note.payload, ...UNDRAWN } } : note }
+      }
+    })
+    try {
+      await this.run('readwrite', (s) => notes.forEach((note) => s.put(note)))
+      this.early((early) => {
+        for (const { key } of notes) if (early[key]?.by === by) delete early[key]
+      })
+    } catch {
+      for (const note of notes) this.memory.set(note.key, note)
+    }
+  },
+  async get(key) {
+    return this.memory.get(key) || this.run('readonly', (s) => s.get(key)).catch(() => undefined)
+  },
+  // Changes a note if it's still here, in one step.
+  async patch(key, change) {
+    if (this.memory.has(key)) return void this.memory.set(key, change(this.memory.get(key)))
+    try {
+      await this.run('readwrite', (s) => {
+        const req = s.get(key)
+        req.onsuccess = () => req.result && s.put(change(req.result))
+      })
+    } catch {
+      const note = await this.get(key)
+      if (note) this.memory.set(key, change(note))
+    }
+  },
+  async all() {
+    const stored = await this.run('readonly', (s) => s.getAll()).catch(() => [])
+    return [...stored.filter((note) => !this.memory.has(note.key)), ...this.memory.values()]
+  },
+  async remove(key) {
+    this.memory.delete(key)
+    this.early((early) => delete early[key])
+    await this.run('readwrite', (s) => s.delete(key)).catch(() => {})
+  }
+}
+
+// This tab's name, for what belongs to it. It lasts through reloads.
+let TAB = null
+function nameTab(fresh) {
+  try {
+    TAB = (!fresh && sessionStorage.getItem('taglio:tab')) || Math.random().toString(36).slice(2)
+    sessionStorage.setItem('taglio:tab', TAB)
+  } catch {
+    TAB = TAB || Math.random().toString(36).slice(2)
+  }
+}
+
+// Duplicating a tab copies its name too, so each tab holds a lock on its own.
+// One that can't get it within a second is the copy, and takes a new name.
+function claimTab() {
+  nameTab()
+  if (!navigator.locks) return Promise.resolve()
+  return new Promise((resolve) => {
+    const keep = () => {
+      resolve()
+      return new Promise(() => {})
+    }
+    const give = setTimeout(() => stop.abort(), 1000)
+    const stop = new AbortController()
+    navigator.locks.request(`taglio:tab:${TAB}`, { signal: stop.signal }, () => {
+      clearTimeout(give)
+      return keep()
+    }).catch(() => {
+      nameTab(true)
+      resolve()
+      navigator.locks.request(`taglio:tab:${TAB}`, keep).catch(() => {})
+    })
+  })
+}
+
+// The names of the tabs open now, or null in a browser that can't say.
+async function openTabs() {
+  try {
+    const { held } = await navigator.locks.query()
+    return new Set(held.map(({ name }) => /^taglio:tab:(.*)/.exec(name)?.[1]).filter(Boolean))
+  } catch {
+    return null
+  }
+}
+
+// A note's name, which becomes its id on the server: the time, so names sort
+// in order, and four characters to tell tabs apart. The server ignores a name
+// it already has, so a note sent twice arrives once.
+let named = 0
+const newKey = () => {
+  named = Math.max(Date.now(), named + 1)
+  return `${new Date(named).toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 6).padEnd(4, '0')}`
 }
 
 // The connection to `taglio watch`. The pencil asks /health every few
@@ -518,7 +749,7 @@ async function check() {
   const changed = next.ok !== connection.ok
   connection = next
   paintButton()
-  if (connection.ok) flush()
+  if (connection.ok && (changed || unsent())) flush()
   if (changed) render()
 }
 
@@ -526,25 +757,20 @@ async function check() {
 // soon as a terminal connects. Otherwise every 15 seconds, since each failed
 // check logs a connection error in the browser's console. Opening the slice
 // checks at once.
-async function waiting() {
-  try {
-    return (await outbox.all()).length > 0
-  } catch {
-    return false
-  }
+const unsent = () => load().some((n) => n.state === 'sending' || n.state === 'waiting')
+
+let next = 0
+async function loop() {
+  clearTimeout(next)
+  if (document.visibilityState === 'visible') await check()
+  clearTimeout(next) // it may have been started again meanwhile
+  next = setTimeout(loop, connection.ok || unsent() ? 3000 : 15000)
 }
 
 function watchConnection() {
-  let next = 0
-  const loop = async () => {
-    if (document.visibilityState === 'visible') await check()
-    next = setTimeout(loop, connection.ok || (await waiting()) ? 3000 : 15000)
-  }
   loop()
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return
-    clearTimeout(next)
-    loop()
+    if (document.visibilityState === 'visible') loop()
   })
 }
 
@@ -560,40 +786,88 @@ function paintButton() {
   button.setAttribute('aria-label', button.title)
 }
 
+// The notes this tab is drawing pictures for.
+const drawingNow = new Set()
+let ready = Promise.resolve()
+
+// Sends what's waiting, oldest first. Only one tab does so at a time. Called
+// again while it's at it, it goes round once more.
 let flushing = false
+let again = false
 async function flush() {
+  again = true
   if (flushing) return
   flushing = true
   try {
-    const waiting = (await outbox.all()).sort((a, b) => a.key.localeCompare(b.key))
-    for (const note of waiting) {
-      if (!(await deliver(note))) break
-      await outbox.remove(note.key)
+    await ready
+    while (again && connection.ok) {
+      again = false
+      await (navigator.locks ? navigator.locks.request(`${KEY}:send`, sendWaiting) : sendWaiting())
     }
-  } catch {}
+  } catch (error) {
+    console.warn('[taglio] could not send', error)
+  }
   flushing = false
+}
+
+async function sendWaiting() {
+  const waiting = (await outbox.all()).filter((n) => !n.held).sort((a, b) => a.key.localeCompare(b.key))
+  const open = waiting.length ? await openTabs() : null
+  const late = new Set()
+  for (const { key } of waiting) {
+    const note = await outbox.get(key) // it may have been cancelled since
+    if (!note) continue
+    // One still being drawn goes when that's finished, and the rest of its
+    // batch waits for it, to arrive in order. If the tab that was drawing it
+    // has been closed, it goes without its pictures.
+    const group = note.batch || key
+    const elsewhere = note.tab !== TAB && (open ? open.has(note.tab) : Date.now() - note.since < 120000)
+    const busy = note.drawn === false && (drawingNow.has(key) || elsewhere)
+    if (busy) late.add(group)
+    if (late.has(group)) continue
+    if (!(await deliver(note))) return
+    await outbox.remove(key)
+  }
+}
+
+// A note as it's sent. The server takes up to 40 MB, so if the pictures make
+// it larger they're left out, the whole window's first.
+const LARGEST = 38e6
+function bodyOf({ key, payload }) {
+  let note = { ...payload, key }
+  let body = JSON.stringify(note)
+  for (const [picture, error] of [['screenshot', 'screenshotError'], ['png', 'captureError']]) {
+    if (body.length < LARGEST) break
+    note = { ...note, [picture]: null, [error]: 'The picture was too large to send' }
+    body = JSON.stringify(note)
+  }
+  return body
 }
 
 // Sends one note. True when the server took it, false when it couldn't be
 // reached (the note keeps waiting). A note the server refuses is marked
 // failed, with the server's reason.
-async function deliver({ key, payload }) {
+async function deliver(note) {
+  const { key } = note
   let response
   try {
     response = await fetch(`${SERVER}/notes`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body: bodyOf(note)
     })
   } catch {
     connection = { ok: false, project: null }
     paintButton()
-    update(key, { state: 'waiting' })
+    save(load().map((n) => (n.state === 'sending' ? { ...n, state: 'waiting' } : n)))
+    render()
     return false
   }
   const result = await response.json().catch(() => null)
-  if (response.ok && result && result.ok) {
-    putBack.delete(key)
+  const taken = response.ok && result && result.ok
+  if (cancelled.has(key) || load().some((n) => n.key === key && n.state === 'cancelled')) {
+    if (taken) callOff(result.id).catch(() => {}) // cancelled on its way
+  } else if (taken) {
     update(key, { id: result.id, state: 'queued' })
   } else {
     update(key, { state: 'failed', message: (result && result.error) || 'Could not send', doneAt: Date.now() })
@@ -602,16 +876,113 @@ async function deliver({ key, payload }) {
   return true
 }
 
-// Sends a note, or keeps it in the browser until a terminal connects.
-async function hand(key, payload) {
-  if (connection.ok && (await deliver({ key, payload }))) return
-  try {
-    await outbox.put({ key, payload })
-    update(key, { state: 'waiting' })
-  } catch {
-    update(key, { state: 'failed', message: 'Could not keep the note for later', doneAt: Date.now() })
-    returnStyles(key)
+// Shows notes in the tray, saves them, and sends them if a terminal is
+// connected. Each has a `key`, its `payload`, and `drawn` when its pictures
+// are still on their way.
+async function post(notes, extra = () => ({})) {
+  const now = Date.now()
+  const all = notes.map((n, i) => ({ ...n, ...extra(i) }))
+  const state = connection.ok ? 'sending' : 'waiting'
+  save([...load(), ...all.map(({ key, payload, batch, number, edits }) => ({
+    key, id: null, note: payload.note, state, tab: TAB, at: now, ...(batch && { batch, number }), ...(edits && { edits })
+  }))])
+  render()
+  await outbox.put(all.map((n) => ({ ...n, tab: TAB, since: now })))
+  // Cancelled while it was being saved.
+  for (const { key } of all) if (cancelled.has(key)) await outbox.remove(key)
+  if (connection.ok) flush()
+  else loop()
+}
+
+// What a note says of its pictures until they're drawn, which is what it goes
+// with if a reload comes first.
+const UNDRAWN = {
+  png: null, screenshot: null, captureError: 'The page reloaded before the picture was drawn',
+  screenshotError: 'The page reloaded before the picture was drawn', captureLog: []
+}
+
+// Puts the pictures in the saved note once they're drawn. `then` gets them.
+function awaitPictures(key, pictures, then = () => {}) {
+  drawingNow.add(key)
+  pictures.then(async (drawn) => {
+    then(drawn)
+    await outbox.patch(key, (n) => ({ ...n, drawn: true, payload: { ...n.payload, ...drawn } }))
+  }).catch(() => {}).finally(() => {
+    drawingNow.delete(key)
+    flush()
+  })
+}
+
+// After a reload: the annotations return to the page, and what was being sent
+// goes on being sent. A note in the tray that isn't saved anywhere can't be.
+async function recover() {
+  await outbox.recover()
+  const kept = await outbox.all()
+  const open = await openTabs()
+  restoreMarks(kept, open)
+  const saved = new Map(kept.map((n) => [n.key, n]))
+  save(load().flatMap((n) => {
+    if (n.id || (n.state !== 'sending' && n.state !== 'waiting')) return [n]
+    // Another tab's, on its way. One that's reloading isn't open for a moment.
+    if (n.tab !== TAB && (open?.has(n.tab) || Date.now() - (n.at || 0) < 60000)) return [n]
+    const note = saved.get(n.key)
+    if (note?.held) return [] // it's an annotation on the page again
+    return [note ? n : { ...n, state: 'failed', message: 'Lost when the page reloaded', doneAt: Date.now() }]
+  }))
+  render()
+  // After a while, so tabs that are reloading as well have their names back.
+  setTimeout(() => adopt().catch(() => {}), 3000)
+}
+
+// A tab without annotations takes over the last ones left by a closed tab.
+async function adopt() {
+  if (marks.length || !navigator.locks) return
+  await navigator.locks.request(`${KEY}:adopt`, async () => {
+    const open = await openTabs()
+    const left = open ? (await outbox.all()).filter((n) => n.held && n.facts && !open.has(n.held)) : []
+    if (!left.length || marks.length) return
+    const { held } = left.reduce((a, b) => (b.since > a.since ? b : a))
+    const mine = left.filter((n) => n.held === held).map((n) => ({ ...n, held: TAB }))
+    for (const { key } of mine) await outbox.patch(key, (n) => ({ ...n, held: TAB }))
+    restoreMarks(mine, open)
+    render()
+  })
+}
+
+// Notes cancelled before the server had them.
+const cancelled = new Set()
+
+// Asks the server to call a note off. Resolves to the note's state after:
+// `cancelled`, or what Claude had already made of it.
+async function callOff(id) {
+  const res = await fetch(`${SERVER}/cancel`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id })
+  })
+  const result = await res.json().catch(() => null)
+  if (result?.gone) return { state: 'cancelled' } // its file has been deleted
+  if (!res.ok) throw new Error(`The watch answered ${res.status}`)
+  return result
+}
+
+async function cancel({ key, id }) {
+  if (id) {
+    try {
+      const now = await callOff(id)
+      if (now.state !== 'cancelled') return update(key, { ...now, doneAt: now.state === 'done' ? Date.now() : undefined })
+    } catch (error) {
+      console.warn('[taglio] could not cancel', error)
+      const why = error instanceof TypeError ? 'no terminal connected' : 'restart taglio watch'
+      return update(key, { problem: `Couldn't cancel, ${why}`, problemAt: Date.now() })
+    }
+  } else {
+    cancelled.add(key)
+    outbox.remove(key)
+    if (connection.ok) callOff(key).catch(() => {}) // in case it had just arrived
   }
+  update(key, { state: 'cancelled', message: null, doneAt: Date.now() })
+  returnStyles(key)
 }
 
 const page = () => ({
@@ -629,12 +1000,20 @@ let badged = false
 let counted = 0
 let listed = ''
 
-// For each note of style changes not taken yet, what puts them back on the
-// list if it fails.
+// For each note of style changes not started yet, what puts them back on the
+// list if it fails or is cancelled.
 const putBack = new Map()
 function returnStyles(key) {
-  putBack.get(key)?.()
+  const sent = load().find((n) => n.key === key)?.edits
+  // After a reload, from what the tray kept.
+  if (putBack.has(key)) putBack.get(key)()
+  else if (sent) styles.restore(sent.list, sent.path)
+  forgetStyles(key)
+}
+
+function forgetStyles(key) {
   putBack.delete(key)
+  if (load().some((n) => n.key === key && n.edits)) save(load().map(({ edits, ...n }) => (n.key === key || !edits ? n : { ...n, edits })))
 }
 
 // The changes alone, without whether a reload has undone them.
@@ -724,7 +1103,7 @@ async function sendStyles(text = '') {
   const edits = styles.edits()
   closeStyles()
   if (!edits.length) return
-  const key = `${Date.now()}`
+  const key = newKey()
   const note = text.trim() || `${amount(edits)} from the inspector`
   const payload = {
     note,
@@ -735,9 +1114,8 @@ async function sendStyles(text = '') {
     errors: [],
     failedRequests: []
   }
-  track({ key, id: null, note, state: 'sending' })
   putBack.set(key, styles.clear(edits))
-  await hand(key, payload)
+  await post([{ key, payload, edits: { list: edits, path: window.location.pathname } }])
 }
 
 // Out of the pencil, which is under its bottom left corner.
@@ -831,10 +1209,12 @@ function openStyles() {
 // Processing and then Done (`taglio status`), which the page picks up by
 // asking the server every two seconds while any note is open. The list is
 // kept in localStorage, so it survives the reloads a code change brings. A
-// done note stays 30 seconds, then goes.
-const LABEL = { sending: 'Sending…', waiting: 'Waiting', queued: 'Sent', processing: 'Processing', done: 'Done', failed: 'Failed' }
-const DOT = { sending: '#8e8e93', waiting: '#8e8e93', queued: BLUE, processing: '#ffd60a', done: '#30d158', failed: '#ff453a' }
+// done note stays 30 seconds, then goes, and a bar of annotations 30 seconds
+// after the last one is done. A cancelled one says so for 6 seconds.
+const LABEL = { sending: 'Sending…', waiting: 'Waiting', queued: 'Sent', processing: 'Processing', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' }
+const DOT = { sending: '#8e8e93', waiting: '#8e8e93', queued: BLUE, processing: '#ffd60a', done: '#30d158', failed: '#ff453a', cancelled: '#8e8e93' }
 const KEEP = 30000
+const BRIEF = 6000 // for what only confirms a press
 
 const load = () => {
   try {
@@ -843,15 +1223,19 @@ const load = () => {
     return []
   }
 }
+// Only when it changed, since writing the same list back could undo what
+// another tab has just written.
 const save = (list) => {
   try {
-    localStorage.setItem(KEY, JSON.stringify(list))
+    const text = JSON.stringify(list)
+    if (text !== (localStorage.getItem(KEY) || '[]')) localStorage.setItem(KEY, text)
   } catch {}
 }
 
 let tray = null
 let timer = 0
 let drawn = false
+let toggled = null // the bar just opened or closed
 const rows = new Map() // what a pill is for -> { el, sign }
 
 // Dark enough for white text over a white page.
@@ -872,16 +1256,33 @@ function hintPill() {
   return el
 }
 
+function pulse(light) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  light.animate([{ opacity: 1 }, { opacity: 0.3 }, { opacity: 1 }], { duration: 1200, iterations: Infinity })
+}
+
+// What to say of a note: why it couldn't be cancelled, for a moment, then what
+// Claude said of it, or else the note.
+const words = (n) => n.problem || (finished(n) && n.message) || n.note || '(no note)'
+
+const canCancel = (n) => ['sending', 'waiting', 'queued'].includes(n.state)
+
 function notePill(n) {
   const row = pill()
   row.title = [n.note, n.message].filter(Boolean).join('\n\n')
   const light = make('span', { flex: 'none', width: '8px', height: '8px', borderRadius: '50%', background: DOT[n.state] || BLUE }, row)
-  if (n.state === 'sending' || n.state === 'processing') light.animate([{ opacity: 1 }, { opacity: 0.3 }, { opacity: 1 }], { duration: 1200, iterations: Infinity })
+  if (n.state === 'sending' || n.state === 'processing') pulse(light)
   const text = make('span', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, row)
   const label = make('strong', { fontWeight: '600', marginRight: '6px' }, text)
   label.textContent = LABEL[n.state] || n.state
-  text.append((n.state === 'done' || n.state === 'failed') && n.message ? n.message : n.note || '(no note)')
-  if (n.state === 'done' || n.state === 'failed') {
+  text.append(words(n))
+  if (canCancel(n)) {
+    const drop = cross(row)
+    drop.title = 'Cancel'
+    drop.setAttribute('aria-label', 'Cancel this note')
+    drop.addEventListener('click', () => cancel(n))
+  }
+  if (finished(n)) {
     const close = cross(row)
     close.setAttribute('aria-label', 'Dismiss')
     close.addEventListener('click', () => {
@@ -890,6 +1291,83 @@ function notePill(n) {
     })
   }
   return row
+}
+
+const finished = (n) => n.state === 'done' || n.state === 'failed'
+
+// Where a bar's annotations are as a whole, as a state and the words after it.
+function progress(batch) {
+  const kept = batch.filter((n) => n.state !== 'cancelled')
+  const notes = kept.length ? kept : batch
+  const n = notes.length
+  const all = `${n} annotation${n === 1 ? '' : 's'}`
+  const some = (state) => notes.filter((m) => m.state === state).length
+  const over = notes.filter(finished).length
+  if (!kept.length) return ['cancelled', all]
+  if (over === n) return some('failed') ? ['failed', some('failed') === n ? all : `${some('failed')} of ${n}`] : ['done', all]
+  if (some('processing')) return ['processing', `${over + 1} of ${n}`]
+  if (over) return ['done', `${over} of ${n}`]
+  return [['sending', 'waiting'].find(some) || 'queued', all]
+}
+
+// The bar for annotations sent together. Pressed, it opens upwards, so the bar
+// stays under the pointer, into a list with a cross on each one Claude hasn't
+// started. Whether it's open is kept with the notes, for the reload that a
+// code change brings.
+function batchPill(notes) {
+  const { batch, open } = notes[0]
+  const [state, count] = progress(notes)
+  const card = pill()
+  css(card, { display: 'block', padding: '0', ...(open && { width: '340px', maxWidth: 'calc(100vw - 82px)' }) })
+  if (open) {
+    const list = make('div', { maxHeight: 'min(264px, calc(100vh - 140px))', overflow: 'auto', padding: '8px 0 0' }, card)
+    list.setAttribute('role', 'list')
+    for (const n of notes) {
+      const row = make('div', { display: 'flex', alignItems: 'center', gap: '9px', height: '32px', padding: '0 17px 0 14px' }, list)
+      row.setAttribute('role', 'listitem')
+      row.title = [n.note, n.message].filter(Boolean).join('\n\n')
+      const number = make('span', { flex: 'none', minWidth: '18px', padding: '0 4px', boxSizing: 'border-box', background: NUMBER, font: `700 11px/18px ${FONT}`, textAlign: 'center' }, row)
+      number.textContent = n.number
+      const text = make('span', { flex: '1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, row)
+      if (n.state !== 'queued') make('strong', { fontWeight: '600', marginRight: '6px', color: DOT[n.state] }, text).textContent = LABEL[n.state]
+      text.append(words(n))
+      if (!canCancel(n)) continue
+      const drop = cross(row)
+      drop.title = 'Cancel'
+      drop.setAttribute('aria-label', `Cancel annotation ${n.number}`)
+      drop.addEventListener('click', () => cancel(n))
+    }
+  }
+  const bar = make('div', { display: 'flex', alignItems: 'center', height: '44px', paddingRight: '17px' }, card)
+  const toggle = make('button', {
+    flex: '1', display: 'flex', alignItems: 'center', gap: '8px', height: '100%', margin: '0', padding: '0 0 0 14px', border: '0', background: 'none',
+    color: '#fff', font: `12px/1.3 ${FONT}`, textAlign: 'left', whiteSpace: 'nowrap', cursor: 'pointer'
+  }, bar)
+  toggle.type = 'button'
+  toggle.setAttribute('aria-expanded', String(Boolean(open)))
+  toggle.title = open ? 'Close the list' : 'See each annotation'
+  const light = make('span', { flex: 'none', width: '8px', height: '8px', borderRadius: '50%', background: DOT[state] }, toggle)
+  if (state === 'sending' || state === 'processing') pulse(light)
+  const text = make('span', {}, toggle)
+  make('strong', { fontWeight: '600', marginRight: '6px' }, text).textContent = LABEL[state]
+  text.append(count)
+  const arrow = make('span', { flex: 'none', marginLeft: 'auto', paddingLeft: '4px', color: 'rgba(255,255,255,.7)' }, toggle)
+  arrow.innerHTML = `<svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.33" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="${open ? 'M1 1l4 4 4-4' : 'M1 5l4-4 4 4'}"/></svg>`
+  toggle.addEventListener('click', () => {
+    toggled = batch
+    save(load().map((n) => (n.batch === batch ? { ...n, open: !open } : n)))
+    render()
+  })
+  if (state !== 'cancelled' && notes.every((n) => finished(n) || n.state === 'cancelled')) {
+    const close = cross(bar)
+    css(close, { marginLeft: '8px' })
+    close.setAttribute('aria-label', 'Dismiss')
+    close.addEventListener('click', () => {
+      save(load().filter((n) => n.batch !== batch))
+      render()
+    })
+  }
+  return card
 }
 
 function stylesPill(edits) {
@@ -905,19 +1383,63 @@ function stylesPill(edits) {
   return row
 }
 
+// The notes by what they share a pill with: each alone, or the annotations
+// sent together.
+function grouped(list) {
+  const groups = new Map()
+  for (const n of list) {
+    const key = n.batch || n.key
+    groups.set(key, [...(groups.get(key) || []), n])
+  }
+  return [...groups].map(([key, notes]) => ({
+    key, notes, state: notes.every((n) => finished(n) || n.state === 'cancelled') ? progress(notes)[0] : 'open'
+  }))
+}
+
+// Done for long enough to go. An open list stays until it's closed.
+const expired = ({ notes, state }) =>
+  state === 'done' && !notes[0].open && Date.now() - Math.max(...notes.map((n) => n.doneAt || 0)) > KEEP
+
+// The tray holds five pills. With more, the oldest done ones make room, then
+// the newest open ones, since notes are worked through in order.
+function fit(list) {
+  const done = list.filter((g) => g.state === 'done' || g.state === 'cancelled')
+  const failed = list.filter((g) => g.state === 'failed')
+  const open = list.filter((g) => g.state === 'open')
+  const out = [...done, ...open.reverse(), ...failed].slice(0, Math.max(0, list.length - 5))
+  return { shown: list.filter((g) => !out.includes(g)), more: out.filter((g) => open.includes(g)).reduce((n, g) => n + g.notes.length, 0) }
+}
+
+function morePill(n) {
+  const el = pill()
+  el.textContent = `${n} more waiting their turn`
+  return el
+}
+
 // Draws the pills. One whose contents are the same stays as it is, a new one
 // grows out from the pencil, one that's done is drawn back into it, and the
 // rest slide to their new places. The ones there when the page loads don't
 // move: a page that reloads on every save would never be still.
 function render() {
-  const now = Date.now()
-  const list = load().filter((n) => !(n.state === 'done' && n.doneAt && now - n.doneAt > KEEP))
+  const since = (at) => Date.now() - (at || 0)
+  const current = load()
+    .filter((n) => n.state !== 'cancelled' || since(n.doneAt) < BRIEF)
+    .map(({ problem, problemAt, ...n }) => (problem && since(problemAt) < BRIEF ? { ...n, problem, problemAt } : n))
+  const groups = grouped(current).filter((g) => !expired(g))
+  const list = groups.flatMap((g) => g.notes)
   save(list)
   const edits = styles ? styles.edits() : []
   const wanted = []
   if (!connection.ok && list.some((n) => n.state === 'waiting')) wanted.push(['hint', '', hintPill])
-  for (const n of list.slice(-5)) wanted.push([n.key, JSON.stringify([n.state, n.note, n.message]), () => notePill(n)])
+  const { shown, more } = fit(groups)
+  for (const { key, notes } of shown) {
+    const sign = JSON.stringify(notes.map((n) => [n.key, n.id, n.state, n.note, n.message, n.problem, n.open]))
+    wanted.push([key, sign, () => (notes[0].batch ? batchPill(notes) : notePill(notes[0]))])
+  }
+  if (more) wanted.push(['more', String(more), () => morePill(more)])
   if (edits.length) wanted.push(['styles', String(count(edits)), () => stylesPill(edits)])
+  if (removed) wanted.push(['undo', removed.map((m) => m.key).join(), undoPill])
+  if (marks.length) wanted.push(['marks', `${marks.length} ${elsewhere()}`, marksPill])
 
   const tops = new Map([...rows].map(([key, { el }]) => [key, el.offsetTop - tray.offsetHeight]))
   const keys = new Set(wanted.map(([key]) => key))
@@ -931,50 +1453,73 @@ function render() {
   const fresh = []
   for (const [key, sign, build] of wanted) {
     const row = rows.get(key)
-    if (row?.sign === sign) {
-      tray.append(row.el)
-      continue
-    }
+    if (row?.sign === sign) continue
     const el = build()
+    // Drawn again, a list stays where it was scrolled, and the keyboard's focus
+    // stays on the bar.
+    const focused = row?.el.contains(document.activeElement)
+    const scrolled = row?.el.querySelector('[role=list]')?.scrollTop
     if (row) row.el.replaceWith(el)
-    else fresh.push(el)
-    tray.append(el)
+    else {
+      fresh.push(el)
+      tray.append(el)
+    }
     rows.set(key, { el, sign })
+    if (focused) el.querySelector('[aria-expanded]')?.focus({ preventScroll: true })
+    if (scrolled) el.querySelector('[role=list]')?.scrollTo(0, scrolled)
+    if (key === toggled) arrive(el, { from: 0.9, over: 0.012, origin: '0 100%', duration: 320 })
   }
+  // Only when the order changed, since moving a pill takes the focus from it.
+  const order = wanted.map(([key]) => rows.get(key).el)
+  if ([...tray.children].filter((el) => !el.inert).some((el, i) => el !== order[i])) tray.append(...order)
   if (drawn) {
-    for (const [key, { el }] of rows) if (tops.has(key)) settle(el, tops.get(key) - (el.offsetTop - tray.offsetHeight))
+    for (const [key, { el }] of rows) if (tops.has(key) && key !== toggled) settle(el, tops.get(key) - (el.offsetTop - tray.offsetHeight))
     for (const el of fresh) arrive(el, { origin: '-32px 50%' })
   }
+  toggled = null
+  announce(groups)
   paintBadge(count(edits))
   poll(list)
 }
 
-function poll(list) {
-  clearTimeout(timer)
-  const open = list.filter((n) => n.id && (n.state === 'queued' || n.state === 'processing'))
-  const pending = list.some((n) => n.state === 'done')
-  if (!open.length) {
-    // Keep ticking while a done note waits to fade.
-    if (pending) timer = setTimeout(render, 5000)
-    return
+// Tells a screen reader when a pill's state changes.
+let live = null
+const heard = new Map()
+function announce(groups) {
+  const news = []
+  for (const { key, notes } of groups) {
+    const [state, count] = notes[0].batch ? progress(notes) : [notes[0].state, words(notes[0])]
+    const text = `${LABEL[state]} ${count}`
+    if (heard.get(key) !== text && drawn) news.push(text)
+    heard.set(key, text)
   }
+  if (news.length) live.textContent = news.join('. ')
+}
+
+let sweep = 0
+function poll(list) {
+  clearTimeout(sweep)
+  // Draws again while something in the tray is due to go.
+  if (list.some((n) => n.state === 'done' || n.state === 'cancelled' || n.problem)) sweep = setTimeout(render, 1000)
+  const open = list.filter((n) => n.id && (n.state === 'queued' || n.state === 'processing'))
+  if (!open.length || timer) return
   timer = setTimeout(async () => {
+    const ids = load().filter((n) => n.id && (n.state === 'queued' || n.state === 'processing')).map((n) => n.id)
     try {
-      const res = await fetch(`${SERVER}/status?ids=${open.map((n) => n.id).join(',')}`, { cache: 'no-store' })
+      const res = await fetch(`${SERVER}/status?ids=${ids.join(',')}`, { cache: 'no-store' })
       const states = await res.json()
       save(load().map((n) => {
         const s = states[n.id]
-        if (!s || s.state === 'queued' || s.state === n.state) return n
-        return { ...n, state: s.state, message: s.message || null, doneAt: s.state === 'done' ? Date.now() : n.doneAt }
+        if (!s || s.state === 'queued' || s.state === n.state || n.state === 'cancelled') return n
+        // Started, so it can't be called off, and its style changes stay sent.
+        const { edits, ...rest } = n
+        putBack.delete(n.key)
+        return { ...rest, state: s.state, message: s.message || null, doneAt: s.state === 'done' || s.state === 'cancelled' ? Date.now() : n.doneAt }
       }))
     } catch {}
+    timer = 0
     render()
   }, 2000)
-}
-
-function track(entry) {
-  save([...load(), entry])
-  render()
 }
 
 function update(key, patch) {
@@ -982,14 +1527,329 @@ function update(key, patch) {
   render()
 }
 
-let active = false
+// The annotations added and not sent yet, in order: each has its `key`, the
+// `note`, its `facts` and then `pictures`, `path` (the page it's on), `anchor`,
+// `spot` (how to find that again), and `at`, its last place on the page. They
+// stay on the page as numbered boxes. They're saved as well, for this tab, so
+// a reload brings them back, which a change to the code often causes.
+let marks = []
+let layer = null
+let following = 0
+
+const contents = (m) => ({ note: m.note, ...m.facts, ...(m.pictures || UNDRAWN) })
+
+const hold = (list) =>
+  outbox.put(list.map((m) => ({
+    key: m.key, held: TAB, since: Date.now(), note: m.note, path: m.path, at: m.at, spot: m.spot, facts: m.facts, drawn: Boolean(m.pictures), payload: contents(m)
+  })))
+
+// The page an annotation is on: its path and query, and the hash where an app
+// routes by it, like #/settings. Other hashes only scroll the page.
+const here = () => window.location.pathname + window.location.search + (/^#[!/]/.test(window.location.hash) ? window.location.hash : '')
+
+// An element's place in the page as a selector that matches only it, from the
+// nearest id down. Null inside a shadow root.
+function pathTo(el) {
+  if (el.getRootNode() !== document) return null
+  const steps = []
+  for (let node = el; node; node = node.parentElement) {
+    const id = node.id && `#${CSS.escape(node.id)}`
+    if (id && document.querySelectorAll(id).length === 1) {
+      steps.unshift(id)
+      break
+    }
+    if (!node.parentElement) steps.unshift(':root')
+    else steps.unshift(`${CSS.escape(node.localName)}:nth-child(${[...node.parentElement.children].indexOf(node) + 1})`)
+  }
+  return steps.join(' > ')
+}
+
+function addMark(slice, note) {
+  const { anchor, facts, pictures } = capture(slice)
+  const at = { x: slice.x + window.scrollX, y: slice.y + window.scrollY, width: slice.width, height: slice.height }
+  const { host, ...place } = anchor
+  const selector = pathTo(host)
+  const m = { key: newKey(), note, facts, pictures: null, path: here(), anchor, spot: selector && { selector, ...place }, at }
+  marks.push(m)
+  hold([m])
+  awaitPictures(m.key, pictures, (drawn) => {
+    m.pictures = drawn
+  })
+  drawMarks()
+  // Out from the corner, or inwards at the page's edge, where growing past its
+  // size would make the page scroll sideways.
+  arrive(m.tag, { origin: m.tag.style.right.startsWith('-') ? '0 0' : '100% 0' })
+  render()
+  live.textContent = `Annotation ${marks.length} added`
+}
+
+function restoreMarks(kept, open) {
+  const mine = kept.filter((n) => n.held === TAB && n.facts).sort((a, b) => a.key.localeCompare(b.key))
+  // One left by a tab that was closed goes after a day.
+  for (const n of kept) if (n.held && n.held !== TAB && !open?.has(n.held) && Date.now() - n.since > 86400000) outbox.remove(n.key)
+  if (!mine.length) return
+  const back = mine.map(({ key, note, path, at, spot, facts, drawn, payload }) => {
+    const { png, screenshot, captureError, screenshotError, captureLog } = payload
+    return { key, note, path, at, spot, facts, anchor: null, pictures: drawn ? { png, screenshot, captureError, screenshotError, captureLog } : null }
+  })
+  marks = [...back, ...marks]
+  drawMarks()
+}
+
+function dropMarks(list) {
+  marks = marks.filter((m) => !list.includes(m))
+  for (const m of list) {
+    m.box.remove()
+    m.box = m.sign = null
+  }
+  drawMarks()
+  render()
+}
+
+// The annotations just removed, which Undo puts back for 6 seconds.
+let removed = null
+let forget = 0
+function removeMarks(list) {
+  removed = list
+  clearTimeout(forget)
+  forget = setTimeout(() => {
+    removed = null
+    render()
+  }, BRIEF)
+  dropMarks(list)
+  for (const m of list) outbox.remove(m.key)
+}
+
+function undoPill() {
+  const row = pill()
+  css(row, { padding: '5px 6px 5px 17px' })
+  make('span', { marginRight: '4px' }, row).textContent = removed.length === 1 ? 'Annotation removed' : `${removed.length} annotations removed`
+  css(textButton(row, 'Undo', () => {
+    clearTimeout(forget)
+    marks = [...marks, ...removed].sort((a, b) => a.key.localeCompare(b.key))
+    hold(removed)
+    removed = null
+    drawMarks()
+    render()
+  }), { height: '32px', padding: '0 14px', borderRadius: '16px' })
+  return row
+}
+
+// Each annotation goes as a note of its own, so each gets its own status, and
+// says which of how many it is. In order, so they're worked through that way.
+// Saving them to be sent replaces what was held, so a reload finds each one
+// either still on the page or on its way.
+function sendMarks() {
+  const batch = marks
+  dropMarks(batch)
+  const of = batch.length
+  post(
+    batch.map((m, i) => ({
+      key: m.key, drawn: Boolean(m.pictures), payload: { ...contents(m), ...(of > 1 && { annotation: { number: i + 1, of } }) }
+    })),
+    (i) => (of > 1 ? { batch: batch[0].key, number: i + 1 } : {})
+  )
+}
+
+// The boxes sit in a layer in the page's own coordinates, so they scroll with
+// it, and are moved each frame if what they're on has moved, like in a list
+// that scrolls by itself. The number hangs off the bottom right corner, or
+// sits inside it where there's no room.
+function drawMarks() {
+  layer = layer || make('div', { position: 'absolute', left: '0', top: '0', width: '0', height: '0', zIndex: Z - 2 }, document.documentElement)
+  marks.forEach((m, i) => {
+    if (!m.box) {
+      // An inset shadow, not a border, so the number is placed from the edge
+      // itself. Browsers round a border's width.
+      m.box = make('div', { position: 'absolute', boxShadow: `inset 0 0 0 1.5px ${NUMBER}`, background: 'rgba(10,132,255,.08)', pointerEvents: 'none' }, layer)
+      m.tag = make('button', {
+        position: 'absolute', minWidth: '24px', height: '24px', margin: '0', padding: '0 6px', boxSizing: 'border-box', border: '0', borderRadius: '0',
+        background: NUMBER, color: '#fff', font: `700 13px/24px ${FONT}`, textAlign: 'center', cursor: 'pointer', pointerEvents: 'auto'
+      }, m.box)
+      m.tag.type = 'button'
+      m.tag.addEventListener('click', () => edit(m))
+    }
+    m.tag.textContent = i + 1
+    m.tag.title = m.note || '(no note)'
+    m.tag.setAttribute('aria-label', `Edit annotation ${i + 1}: ${m.tag.title}`)
+  })
+  cancelAnimationFrame(following)
+  follow()
+}
+
+// Where an annotation is in the window. After a reload, or when the framework
+// has replaced the element, it's looked for again twice a second.
+function placeOf(m) {
+  const now = performance.now()
+  if (!m.anchor?.host.isConnected && m.spot && m.path === here() && !(now - m.looked < 500)) {
+    m.looked = now
+    const { selector, ...place } = m.spot
+    const host = document.querySelector(selector)
+    m.anchor = host && { host, ...place }
+  }
+  return (m.anchor && find(m.anchor)) || { ...m.at, x: m.at.x - window.scrollX, y: m.at.y - window.scrollY }
+}
+
+const elsewhere = () => marks.filter((m) => m.path !== here()).length
+
+// Where a number goes: hanging off its corner, or beside the numbers already
+// there, to the right while there's room and otherwise to the left.
+function clear(x, y, size, taken, width) {
+  const free = (at) => !taken.some((t) => at < t.x + t.size && t.x < at + size && Math.abs(t.y - y) < 24)
+  const next = (step) => {
+    let at = x
+    while (!free(at) && at >= 0 && at + size <= width) at += step
+    return free(at) && at >= 0 && at + size <= width ? at : null
+  }
+  return next(size) ?? next(-size) ?? x
+}
+
+let shownPath = ''
+
+function follow() {
+  if (!marks.length) return
+  const origin = layer.getBoundingClientRect()
+  const root = document.documentElement
+  const bottom = Math.max(root.offsetHeight, window.innerHeight)
+  const taken = []
+  const path = here()
+  if (shownPath !== path) {
+    shownPath = path
+    render() // the pill counts the ones on other pages
+  }
+  for (const m of marks) {
+    const r = placeOf(m)
+    const shown = m.path === path && r.width > 0 && r.height > 0
+    if (shown) m.at = { ...r, x: r.x + window.scrollX, y: r.y + window.scrollY }
+    const size = m.tag.offsetWidth || 24
+    const style = {
+      display: shown ? 'block' : 'none',
+      left: `${r.x - origin.left}px`, top: `${r.y - origin.top}px`, width: `${r.width}px`, height: `${r.height}px`
+    }
+    const right = r.x + r.width
+    const inside = r.y + window.scrollY + r.height + 24 > bottom
+    const y = r.y + r.height - (inside ? 24 : 0)
+    const x = clear(right + size > root.clientWidth ? right - size : right, y, size, taken, root.clientWidth)
+    if (shown) taken.push({ x, y, size })
+    const tag = { right: `${right - x - size}px`, bottom: inside ? '0' : '-24px' }
+    const sign = JSON.stringify([style, tag])
+    if (sign === m.sign) continue
+    m.sign = sign
+    css(m.box, style)
+    css(m.tag, tag)
+  }
+  following = requestAnimationFrame(follow)
+}
+
+function marksPill() {
+  const row = pill()
+  css(row, { padding: '5px 6px 5px 17px' })
+  const text = make('strong', { fontWeight: '600', marginRight: '4px' }, row)
+  const away = elsewhere()
+  text.textContent = `${marks.length} annotation${marks.length === 1 ? '' : 's'}`
+  if (away) make('span', { marginRight: '4px' }, row).textContent = away === marks.length ? 'on another page' : `${away} on another page`
+  const big = { height: '32px', padding: '0 14px', borderRadius: '16px' }
+  css(textButton(row, 'Clear', () => removeMarks(marks)), big)
+  css(textButton(row, marks.length > 1 ? 'Send all' : 'Send', () => {
+    stop?.()
+    sendMarks()
+  }), big)
+  return row
+}
+
+// The box to type a note in, by the slice it's about. `actions` are its
+// buttons. Enter does the one numbered `enter`, and Cmd or Ctrl+Enter the last.
+const COMMAND = /Mac|iP/.test(navigator.platform) ? 'Cmd' : 'Ctrl'
+function noteForm(rect, { text = '', placeholder, actions, enter = actions.length - 1 }) {
+  const form = make('div', { position: 'fixed', zIndex: Z + 2, width: '300px', padding: '14px', boxSizing: 'border-box' })
+  glass(form, { ...PANE, radius: 22 })
+  arrive(form, { from: 0.85, over: 0.012, origin: '0 0' })
+  const below = rect.y + rect.height + 140 < window.innerHeight
+  css(form, {
+    left: `${Math.max(8, Math.min(rect.x, window.innerWidth - 316))}px`,
+    top: `${Math.max(8, below ? rect.y + rect.height + 8 : rect.y - 120)}px`
+  })
+  const area = make('textarea', {
+    width: '100%', height: '72px', boxSizing: 'border-box', resize: 'none', border: '0', outline: 'none',
+    background: 'transparent', color: '#fff', font: `14px/1.4 ${FONT}`
+  }, form)
+  area.placeholder = placeholder
+  area.setAttribute('aria-label', 'What should change?')
+  area.value = text
+  area.focus()
+  const row = make('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }, form)
+  for (const [label, act] of actions) {
+    const el = textButton(row, label, () => act(area.value.trim()))
+    css(el, { height: '30px', padding: '0 14px', borderRadius: '15px', fontSize: '13px' })
+    el.addEventListener('mouseenter', () => css(el, { background: 'rgba(255,255,255,.18)' }))
+    el.addEventListener('mouseleave', () => css(el, { background: 'rgba(255,255,255,.1)' }))
+  }
+  area.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+    event.preventDefault()
+    actions[event.metaKey || event.ctrlKey ? actions.length - 1 : enter][1](area.value.trim())
+  })
+  return form
+}
+
+const onEscape = (then) => {
+  const onKey = (event) => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    then()
+  }
+  window.addEventListener('keydown', onKey, true)
+  return () => window.removeEventListener('keydown', onKey, true)
+}
+
+// Ends the slice or the edit under way, if there is one.
+let stop = null
+
+// Pressing an annotation's number opens its note again.
+function edit(m) {
+  const slicing = Boolean(stop?.slicing)
+  stop?.()
+  closeStyles()
+  const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z + 1, background: 'rgba(0,0,0,.18)' })
+  const done = () => {
+    stop()
+    if (slicing) start()
+    m.tag?.isConnected && m.tag.focus({ preventScroll: true })
+  }
+  const form = noteForm(placeOf(m), {
+    text: m.note,
+    placeholder: 'What should change? Enter saves, Esc cancels.',
+    actions: [
+      ['Remove', () => {
+        removeMarks([m])
+        done()
+      }],
+      ['Save', (note) => {
+        m.note = note
+        hold([m])
+        drawMarks()
+        done()
+      }]
+    ]
+  })
+  const unlisten = onEscape(done)
+  shade.addEventListener('click', done)
+  stop = () => {
+    stop = null
+    shade.remove()
+    leave(form, { origin: '0 0', to: 0.7 })
+    unlisten()
+  }
+  stop.slicing = slicing // to go back to, also from another annotation
+}
 
 function start() {
-  if (active) return
-  active = true
+  if (stop) return
   closeStyles()
   check()
-  const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z, cursor: 'crosshair', background: 'rgba(0,0,0,.18)' })
+  // Under the pencil, the tray and the annotations, so those can be pressed
+  // between slices, and over them during a drag and while a note is typed.
+  const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z - 2, cursor: 'crosshair', background: 'rgba(0,0,0,.18)' })
   const box = make('div', { position: 'fixed', zIndex: Z + 1, border: `1.5px solid ${BLUE}`, background: 'rgba(10,132,255,.08)', display: 'none', pointerEvents: 'none', borderRadius: '2px' })
   // Without a terminal the slice still works, and a line at the top says
   // where the note will go.
@@ -1008,101 +1868,43 @@ function start() {
   let form = null
 
   const finish = () => {
-    active = false
+    stop = null
     shade.remove()
     box.remove()
     banner?.remove()
     if (form) leave(form, { origin: '0 0', to: 0.7 })
-    window.removeEventListener('keydown', onKey, true)
+    unlisten()
   }
-  const onKey = (event) => {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      finish()
-    }
-  }
-  window.addEventListener('keydown', onKey, true)
+  const unlisten = onEscape(finish)
+  stop = finish
+  stop.slicing = true
 
   const ask = () => {
-    form = make('div', {
-      position: 'fixed', zIndex: Z + 2, width: '300px', padding: '14px', boxSizing: 'border-box'
+    const all = marks.length + 1
+    form = noteForm(rect, {
+      placeholder: `What should change? ${all > 1 ? `Enter adds, ${COMMAND}+Enter sends all ${all}` : 'Enter sends'}, Esc cancels.`,
+      enter: all > 1 ? 0 : 1,
+      actions: [
+        ['Add', (note) => {
+          finish()
+          addMark(rect, note)
+          start()
+        }],
+        [all > 1 ? `Send all ${all}` : 'Send', (note) => {
+          finish()
+          if (all > 1) {
+            addMark(rect, note)
+            sendMarks()
+          } else send(rect, note)
+        }]
+      ]
     })
-    glass(form, { ...PANE, radius: 22 })
-    arrive(form, { from: 0.85, over: 0.012, origin: '0 0' })
-    const below = rect.y + rect.height + 140 < window.innerHeight
-    css(form, {
-      left: `${Math.max(8, Math.min(rect.x, window.innerWidth - 316))}px`,
-      top: below ? `${rect.y + rect.height + 8}px` : `${Math.max(8, rect.y - 120)}px`
-    })
-    const area = make('textarea', {
-      width: '100%', height: '72px', boxSizing: 'border-box', resize: 'none', border: '0', outline: 'none',
-      background: 'transparent', color: '#fff', font: `14px/1.4 ${FONT}`
-    }, form)
-    area.placeholder = 'What should change? Enter sends, Esc cancels.'
-    area.focus()
-    const row = make('div', { display: 'flex', justifyContent: 'flex-end', marginTop: '4px' }, form)
-    const sendButton = make('button', {
-      height: '30px', padding: '0 14px', border: '.5px solid rgba(255,255,255,.14)', borderRadius: '15px',
-      background: 'rgba(255,255,255,.1)', color: 'rgba(255,255,255,.85)', font: `500 13px/1 ${FONT}`, cursor: 'pointer'
-    }, row)
-    sendButton.type = 'button'
-    sendButton.textContent = 'Send'
-    sendButton.addEventListener('mouseenter', () => css(sendButton, { background: 'rgba(255,255,255,.18)' }))
-    sendButton.addEventListener('mouseleave', () => css(sendButton, { background: 'rgba(255,255,255,.1)' }))
-    sendButton.addEventListener('click', () => send())
-    area.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' || event.shiftKey) return
-      event.preventDefault()
-      send()
-    })
-    const send = async () => {
-      const note = area.value.trim()
-      const slice = rect
-      finish()
-      const key = `${Date.now()}`
-      track({ key, id: null, note, state: 'sending' })
-      // Wait a moment so the overlay is gone before the page is read. A timer
-      // rather than animation frames, which a background tab pauses.
-      await new Promise((resolve) => setTimeout(resolve, 60))
-      const now = Date.now()
-      const elements = nodesIn(slice).slice(0, 16).map(details)
-      const captureLog = []
-      // The slice gets 20 seconds and the whole window 10 more. If either
-      // fails or takes longer, the note still goes, with the reason.
-      let png = null
-      let captureError = null
-      try {
-        png = (await within(draw(slice, captureLog), 20)).toDataURL('image/png')
-      } catch (error) {
-        captureError = String((error && error.message) || error)
-        console.warn('[taglio] screenshot failed', error)
-      }
-      let screenshot = null
-      let screenshotError = null
-      try {
-        screenshot = await within(renderScreen(slice, captureLog), 10)
-      } catch (error) {
-        screenshotError = String((error && error.message) || error)
-      }
-      const payload = {
-        note,
-        ...page(),
-        rect: { x: Math.round(slice.x), y: Math.round(slice.y), width: Math.round(slice.width), height: Math.round(slice.height) },
-        elements,
-        errors: before(errors, now),
-        failedRequests: before(failures, now),
-        png,
-        screenshot,
-        captureError,
-        screenshotError,
-        captureLog
-      }
-      await hand(key, payload)
-    }
   }
 
   shade.addEventListener('mousedown', (event) => {
     event.preventDefault()
+    if (form) return
+    shade.style.zIndex = Z + 1
     from = { x: event.clientX, y: event.clientY }
     css(box, { display: 'block', left: `${from.x}px`, top: `${from.y}px`, width: '0', height: '0' })
   })
@@ -1120,9 +1922,7 @@ function start() {
     let height = Math.abs(event.clientY - from.y)
     // A click rather than a drag takes the element under it.
     if (width < 8 && height < 8) {
-      shade.style.pointerEvents = 'none'
-      const el = document.elementFromPoint(event.clientX, event.clientY)
-      shade.style.pointerEvents = ''
+      const el = seeThrough(() => document.elementFromPoint(event.clientX, event.clientY))
       if (el) ({ x, y, width, height } = el.getBoundingClientRect())
       css(box, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` })
     }
@@ -1132,6 +1932,13 @@ function start() {
     banner?.remove()
     ask()
   })
+}
+
+function send(slice, note) {
+  const key = newKey()
+  const { facts, pictures } = capture(slice)
+  post([{ key, drawn: false, payload: { note, ...facts, ...UNDRAWN } }])
+  awaitPictures(key, pictures)
 }
 
 export function mount({ port = 4519, server } = {}) {
@@ -1164,7 +1971,8 @@ export function mount({ port = 4519, server } = {}) {
   // A badge asks to be pressed to see what it counts, so then the pencil opens
   // the list, which has a button for slicing.
   button.addEventListener('click', () => {
-    if (panel) closeStyles()
+    if (stop) stop()
+    else if (panel) closeStyles()
     else if (styles.edits().length) openStyles()
     else start()
   })
@@ -1174,12 +1982,14 @@ export function mount({ port = 4519, server } = {}) {
     position: 'fixed', left: '68px', bottom: '14px', zIndex: Z - 1, display: 'flex', flexDirection: 'column',
     alignItems: 'flex-start', gap: '6px', pointerEvents: 'none'
   })
-  // A note left Sending by a reload mid-capture never finished; drop it.
-  save(load().filter((n) => n.state !== 'sending'))
+  live = make('div', { position: 'fixed', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' })
+  live.setAttribute('role', 'status')
   paintButton()
   render()
   watchStyles()
   drawn = true
+  ready = claimTab().then(recover).catch((error) => console.warn('[taglio] could not restore', error))
+  flush()
   watchConnection()
   window.addEventListener('keydown', (event) => {
     if (event.altKey && event.shiftKey && event.code === 'KeyS') {

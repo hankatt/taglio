@@ -6,7 +6,8 @@
 - `<id>.png` is the slice, at up to twice its size on screen.
 - `<id>.screen.jpg` is the whole window, with the slice outlined in magenta.
 
-The id is the time the note was made, like `2026-10-28T20-14-12-385Z`. Anything can read these
+The id is the time the note was made, like `2026-10-28T20-14-12-385Z`. A note from a web page has
+four more characters after it, like `-k3f9`, so two tabs can't pick the same one. Anything can read these
 files: Claude Code through `/taglio`, a script, or another tool. Report a note's progress back
 with `taglio status <id> <state> [message]`, and the page's tray or the app's pill shows it.
 
@@ -44,6 +45,7 @@ running. An iOS app built before the last edit is one example.
 | `errors` | Up to 20 errors since the overlay started: uncaught errors, unhandled promise rejections and files that failed to load. Each has `kind` (`error`, `rejection` or `resource`), `message`, and where known `source` and `stack`, plus `secondsBefore`, the seconds before the slice. |
 | `failedRequests` | Up to 20 requests since the page loaded that got a status of 400 or more, each with `url`, `status`, `type` (like `fetch` or `img`) and `secondsBefore`. Chrome, Edge and Firefox report these. Safari doesn't, and a request to another site shows no status unless that site allows it. |
 | `styleChanges` | CSS changed in the browser's inspector, described below. Only in a note sent with the tray's Style changes button. Such a note has no slice: `rect`, `image` and `screenshot` are null and `elements` is empty. When nothing was typed, `note` is a line like `3 style changes from the inspector`. |
+| `annotation` | Only when several annotations were sent together: `number`, as shown on the page, `of` how many. Each is a note of its own. |
 | `captureError`, `screenshotError` | Why the slice's or the window's picture is missing, or null. |
 | `captureLog` | Each drawing step with its time, to show where a slow picture spent it. |
 
@@ -124,5 +126,7 @@ A web note, shortened:
 ## Status files
 
 `taglio status` writes `.taglio/<id>.status.json` as `{"state", "message", "at"}`. The state is
-`processing`, `done` or `failed`. A note without a status file hasn't been handled, and the next
-`taglio watch` hands it out again.
+`processing`, `done` or `failed`, or `cancelled` when the person cancelled the note in the page's
+tray before it was started. `taglio status` refuses a cancelled note and exits with 1. A note without a status file hasn't been handled, and the next
+`taglio watch` hands it out again. When a note is cancelled, the watch prints a line like
+`{"cancelled": "<id>", "note": "..."}`, which has no `id` or `json`.

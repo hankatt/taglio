@@ -286,5 +286,15 @@ export function createStyleWatch({
     }
   }
 
-  return { scan, edits: () => shown, clear }
+  // Lists edits that were sent from `path` again, after a reload has thrown
+  // away what clear returned.
+  function restore(list, path) {
+    for (const { onPage, ...edit } of list) {
+      const known = held.find((h) => idOf(h) === idOf(edit))
+      held = [...held.filter((h) => h !== known), known ? merge({ ...edit, path }, known) : { ...edit, path }]
+    }
+    scan(true)
+  }
+
+  return { scan, edits: () => shown, clear, restore }
 }

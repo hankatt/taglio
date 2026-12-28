@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict'
+import { browserTest, until, wait } from './chrome.js'
+
+browserTest('annotations stay on the page, can be changed, and are sent in order', async (p) => {
+  await p.pencil()
+  await p.mouse('mousePressed', 80, 55, 1)
+  await p.mouse('mouseMoved', 300, 100, 1)
+  await p.mouse('mouseMoved', 510, 150, 1)
+  await p.mouse('mouseReleased', 510, 150)
+  await wait(300)
+  await p.find('Send')
+  await p.click(900, 600)
+  assert.equal(await p.run(`[...document.querySelectorAll('textarea[data-taglio]')].filter((a) => !a.closest('[inert]')).length`), 1, 'a click outside opens no second box')
+  await p.type('First')
+  await p.button('Add')
+  assert.deepEqual(await p.marks(), [{ number: '1', note: 'First', x: 80, y: 55, width: 430, height: 95, tagX: 510, tagY: 150 }])
+
+  await p.slice('#two')
+  await p.type('Second')
+  await p.key('Enter')
+  await p.slice('#edge')
+  await p.type('Edge')
+  await p.key('Enter')
+  const three = await p.marks()
+  assert.deepEqual(three.map((m) => m.number), ['1', '2', '3'], 'Enter adds once there is an annotation')
+  assert.ok(three[2].tagX + 24 <= 1100, 'the number is tucked in at the edge')
+  assert.ok(await p.run('document.documentElement.scrollWidth <= innerWidth'), 'nothing scrolls sideways')
+  assert.equal(await p.run(`document.querySelector('[role=status][data-taglio]').textContent`), 'Annotation 3 added')
+
+  await p.key('Escape')
+  await p.run(`document.getElementById('list').scrollTop = 30; scrollTo(0, 40)`)
+  await wait(200)
+  const moved = await p.marks()
+  assert.deepEqual(moved.map((m) => m.y), [three[0].y - 40, three[1].y - 70, three[2].y - 40], 'they follow both scrolls')
+  await p.run(`scrollTo(0, 0); document.getElementById('list').scrollTop = 0`)
+  await wait(200)
+  assert.equal(p.notes().length, 0, 'nothing is sent yet')
+
+  await p.click(three[0].tagX + 12, three[0].tagY + 12)
+  await p.run(`document.querySelector('textarea[data-taglio]').select()`)
+  await p.type('First, edited')
+  await p.button('Save')
+  assert.equal(await p.run('document.activeElement.textContent'), '1', 'focus returns to the number')
+  // On its left side: after a scroll, macOS shows a scrollbar over the edge.
+  await p.click(three[2].tagX + 4, three[2].tagY + 12)
+  await p.button('Remove')
+  assert.deepEqual((await p.marks()).map((m) => m.note), ['First, edited', 'Second'])
+
+  await p.pencil()
+  await p.slice('#buy')
+  await p.find('Send all 3')
+  await p.type('Third')
+  await p.key('Enter', { command: true })
+  assert.ok(await until(() => p.notes().length === 3))
+  assert.deepEqual(p.notes().map((n) => [n.note, n.annotation]), [
+    ['First, edited', { number: 1, of: 3 }], ['Second', { number: 2, of: 3 }], ['Third', { number: 3, of: 3 }]
+  ])
+  const saved = p.notes().map(p.record)
+  assert.ok(saved.every((n) => n.image && n.screenshot && !n.captureError), 'each has its pictures')
+  assert.match(saved[0].elements[0].selector, /h1/)
+  assert.match(JSON.stringify(saved[1].elements), /p#two/)
+  assert.match(saved[2].elements[0].selector, /buy/)
+  assert.deepEqual(await p.marks(), [])
+  await p.reload()
+  assert.deepEqual(await p.marks(), [], 'none come back')
+
+  await p.pencil()
+  await p.slice('#buy')
+  await p.type('Alone')
+  await p.key('Enter')
+  assert.ok(await until(() => p.notes().length === 4))
+  assert.equal(p.notes()[3].annotation, undefined)
+})
+
+browserTest('numbers on one corner sit side by side, and Clear can be undone', async (p) => {
+  await p.pencil()
+  for (const [selector, note] of [['#buy', 'B1'], ['#buy', 'B2'], ['#edge', 'E1'], ['#edge', 'E2']]) {
+    await p.slice(selector)
+    await p.type(note)
+    await p.button('Add')
+  }
+  const all = await p.marks()
+  assert.equal(all[1].tagX, all[0].tagX + 24)
+  assert.equal(all[3].tagX, all[2].tagX - 24, 'to the left at the edge')
+  assert.equal(await p.run(`${JSON.stringify(all)}.map((m) => document.elementFromPoint(m.tagX + 12, m.tagY + 12).textContent).join()`), '1,2,3,4')
+
+  await p.key('Escape')
+  await p.button('Clear')
+  assert.deepEqual(await p.marks(), [])
+  await p.button('Undo')
+  assert.equal((await p.marks()).length, 4)
+  await wait(300)
+  await p.reload()
+  assert.deepEqual((await p.marks()).map((m) => m.note), ['B1', 'B2', 'E1', 'E2'])
+})
+
+browserTest('going from one annotation to another does not start slicing', async (p) => {
+  await p.annotate(['One', 'Two'])
+  await p.key('Escape')
+  const open = (n) => p.run(`document.querySelector('[aria-label^="Edit annotation ${n}"]').click()`)
+  await open(1)
+  await open(2)
+  await p.key('Escape')
+  assert.equal(await p.slicing(), false)
+  await p.pencil()
+  await open(1)
+  await open(2)
+  await p.key('Escape')
+  assert.equal(await p.slicing(), true, 'but goes back to it')
+})
+
+browserTest('annotations show on the page they were made on', async (p) => {
+  await p.annotate(['One', 'Two'])
+  await p.key('Escape')
+  const at = async (url) => {
+    await p.run(`history.replaceState({}, '', '${url}')`)
+    await wait(150)
+    return (await p.marks()).length
+  }
+  assert.equal(await at('/#section'), 2, 'a hash that only scrolls')
+  assert.equal(await at('/?tab=2'), 0)
+  assert.ok(await p.run(`[...document.querySelectorAll('[data-taglio]')].some((el) => el.textContent === 'on another page')`))
+  assert.equal(await at('/#/settings'), 0)
+  assert.equal(await at('/other'), 0)
+  assert.equal(await at('/'), 2)
+})
