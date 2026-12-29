@@ -377,10 +377,10 @@ footer span{flex:1 1 260px}footer nav{display:flex;gap:22px}
   <header><h2>Tune it in the inspector. Send the values.</h2>
     <p>Change CSS in your browser's Styles panel as you always do. The pencil counts the changes. Press Send, and Claude Code writes them to your code. If a token or utility class sets the value, Claude changes it there.</p></header>
   <div class="lab">
-    <div class="see"><b id="sample">Add to bag</b><span class="pencil"><svg width="20" height="20" aria-hidden="true"><use href="#p"/></svg><i class="badge" id="badge" style="font-style:normal"></i></span><div class="glass tray new" id="tray"><span id="tell" role="status">Style changes</span><button id="post">Send</button></div></div>
+    <div class="see"><b id="sample">Add to bag</b><span class="pencil"><svg width="20" height="20" aria-hidden="true"><use href="#p"/></svg><i class="badge" id="badge" style="font-style:normal"></i></span><div class="glass tray new" id="tray"><span id="tell" role="status">Style change</span><button id="post">Send</button></div></div>
     <div class="rules">.buy {
-      <label for="r0">border-radius <output id="o0"></output><input type="range" id="r0" min="0" max="28" value="20"></label>
-      <label for="r1">padding-inline <output id="o1"></output><input type="range" id="r1" min="8" max="64" value="40"></label>
+      <label for="r0">border-radius <output id="o0"></output><input type="range" id="r0" min="0" max="28" value="8" autocomplete="off"></label>
+      <label for="r1">padding-inline <output id="o1"></output><input type="range" id="r1" min="8" max="64" value="40" autocomplete="off"></label>
     }</div>
     <div class="sent" id="sent" aria-live="polite"></div>
   </div>
