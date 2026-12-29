@@ -13,6 +13,11 @@
 // and lets you slice the next thing. Send all sends each as a note of its own.
 // Once there are annotations, Enter adds and Cmd or Ctrl+Enter sends them all.
 //
+// While the pencil is on, the tray switches between Slice and Text. In Text
+// mode (or with Alt+Shift+T) you click some text and type on it. The tick keeps
+// the change as an annotation with the old and new text, and the cross puts the
+// old text back (text.js).
+//
 // The tray beside the pencil shows each note's status: Sent, Processing, Done.
 // Annotations sent together share one bar, which opens to list them, and one
 // Claude hasn't started can be cancelled there.
@@ -31,6 +36,7 @@
 import { domToPng } from 'modern-screenshot'
 import { arrive, glass, leave, settle, tinted } from './glass.js'
 import { count, createStyleWatch } from './styles.js'
+import { editable, rawText, readText, swallowRelease, takeBack, textNodes, typeOn, writeText } from './text.js'
 
 const BLUE = '#0a84ff'
 // Annotations kept on the page: darker, so the white number is easy to read.
@@ -537,11 +543,11 @@ function seeThrough(read) {
 // Everything a note says about its slice. What's on the page is read at once,
 // and the pictures are drawn after, one slice at a time, since drawing marks
 // elements on the page while it works. Returns the anchor, the `facts`, and
-// `pictures`, a promise of the rest.
+// `pictures`, a promise of the rest. `host` is the element, when it's known.
 let drawing = Promise.resolve()
-function capture(slice) {
+function capture(slice, host) {
   const now = Date.now()
-  const [anchor, elements] = seeThrough(() => [anchorOf(slice), nodesIn(slice).slice(0, 16).map(details)])
+  const [anchor, elements] = seeThrough(() => [host ? { host, x: 0, y: 0, width: slice.width, height: slice.height, same: true } : anchorOf(slice), nodesIn(slice).slice(0, 16).map(details)])
   const facts = {
     ...page(),
     rect: { x: Math.round(slice.x), y: Math.round(slice.y), width: Math.round(slice.width), height: Math.round(slice.height) },
@@ -1241,7 +1247,7 @@ function openStyles() {
   })
   const row = make('div', { display: 'flex', flex: 'none', gap: '8px' }, panel)
   textButton(row, 'Clear all', () => styles.clear(edits))
-  css(textButton(row, 'Slice', start), { marginRight: 'auto' })
+  css(textButton(row, 'Slice', () => start()), { marginRight: 'auto' })
   textButton(row, 'Close', closeStyles)
   textButton(row, 'Send', () => sendStyles(area.value))
   area.focus()
@@ -1556,6 +1562,7 @@ function render() {
   const list = groups.flatMap((g) => g.notes)
   save(list)
   const edits = styles ? styles.edits() : []
+  returnTexts(current)
   const wanted = []
   if (connection.pair) wanted.push(['pair', '', pairPill])
   else if (!connection.ok && list.some((n) => n.state === 'waiting')) wanted.push(['hint', '', hintPill])
@@ -1568,6 +1575,7 @@ function render() {
   if (edits.length) wanted.push(['styles', String(count(edits)), () => stylesPill(edits)])
   if (removed) wanted.push(['undo', removed.map((m) => m.key).join(), undoPill])
   if (marks.length) wanted.push(['marks', `${marks.length} ${elsewhere()}`, marksPill])
+  if (mode) wanted.push(['mode', mode, modePill])
 
   const tops = new Map([...rows].map(([key, { el }]) => [key, el.offsetTop - tray.offsetHeight]))
   const keys = new Set(wanted.map(([key]) => key))
@@ -1657,7 +1665,8 @@ function update(key, patch) {
 
 // The annotations added and not sent yet, in order: each has its `key`, the
 // `note`, its `facts` and then `pictures`, `path` (the page it's on), `anchor`,
-// `spot` (how to find that again), and `at`, its last place on the page. They
+// `spot` (how to find that again), and `at`, its last place on the page. One
+// that changes text has `text`, with the whole text `from` and `to`. They
 // stay on the page as numbered boxes. They're saved as well, for this tab, so
 // a reload brings them back, which a change to the code often causes.
 let marks = []
@@ -1668,7 +1677,7 @@ const contents = (m) => ({ note: m.note, ...m.facts, ...(m.pictures || UNDRAWN) 
 
 const hold = (list) =>
   outbox.put(list.map((m) => ({
-    key: m.key, held: TAB, since: Date.now(), note: m.note, path: m.path, at: m.at, spot: m.spot, facts: m.facts, drawn: Boolean(m.pictures), payload: contents(m)
+    key: m.key, held: TAB, since: Date.now(), note: m.note, path: m.path, at: m.at, spot: m.spot, text: m.text, facts: m.facts, drawn: Boolean(m.pictures), payload: contents(m)
   })))
 
 // The page an annotation is on: its path and query, and the hash where an app
@@ -1692,13 +1701,45 @@ function pathTo(el) {
   return steps.join(' > ')
 }
 
-function addMark(slice, note) {
-  const { anchor, facts, pictures } = capture(slice)
+// Shows an annotation's new text on the page, when the text there is the one
+// it was written for. A reload brings back the old text, so this runs again.
+function putText(m) {
+  const host = m.text && m.anchor?.host
+  if (host?.isConnected && rawText(host) === m.text.from) m.wrote = writeText(textNodes(host), m.text.to)
+}
+
+function takeText(m) {
+  if (m.wrote) takeBack(m.wrote)
+  m.wrote = null
+}
+
+// Text stays changed on the page once it's sent, until Claude's change comes
+// in. If the note is cancelled or fails, the old text returns.
+const sentTexts = new Map()
+function returnTexts(list) {
+  for (const { key, state } of list) {
+    if (state === 'cancelled' || state === 'failed') sentTexts.has(key) && takeText(sentTexts.get(key))
+    else if (state !== 'done') continue
+    sentTexts.delete(key)
+  }
+}
+
+// `el` and `text` are for one that changes text, and `old` is the annotation
+// it replaces, whose number it keeps.
+function addMark(slice, note, { el, text, old } = {}) {
+  // Read while the page still has the old text, which is what's in the code.
+  // The pictures come later, and show the new text.
+  const { anchor, facts, pictures } = capture(slice, el)
   const at = { x: slice.x + window.scrollX, y: slice.y + window.scrollY, width: slice.width, height: slice.height }
   const { host, ...place } = anchor
   const selector = pathTo(host)
-  const m = { key: newKey(), note, facts, pictures: null, path: here(), anchor, spot: selector && { selector, ...place }, at }
-  marks.push(m)
+  const m = { key: old?.key || newKey(), note, facts, pictures: null, path: here(), anchor, spot: selector && { selector, ...place }, at, text }
+  if (text) {
+    putText(m)
+    facts.textChange = { before: text.before, after: text.after }
+  }
+  if (old) marks[marks.indexOf(old)] = m
+  else marks.push(m)
   hold([m])
   awaitPictures(m.key, pictures, (drawn) => {
     m.pictures = drawn
@@ -1708,7 +1749,7 @@ function addMark(slice, note) {
   // size would make the page scroll sideways.
   arrive(m.tag, { origin: m.tag.style.right.startsWith('-') ? '0 0' : '100% 0' })
   render()
-  live.textContent = `Annotation ${marks.length} added`
+  live.textContent = `Annotation ${marks.indexOf(m) + 1} ${old ? 'changed' : 'added'}`
 }
 
 function restoreMarks(kept, open) {
@@ -1716,9 +1757,9 @@ function restoreMarks(kept, open) {
   // One left by a tab that was closed goes after a day.
   for (const n of kept) if (n.held && n.held !== TAB && !open?.has(n.held) && Date.now() - n.since > 86400000) outbox.remove(n.key)
   if (!mine.length) return
-  const back = mine.map(({ key, note, path, at, spot, facts, drawn, payload }) => {
+  const back = mine.map(({ key, note, path, at, spot, text, facts, drawn, payload }) => {
     const { png, screenshot, captureError, screenshotError, captureLog } = payload
-    return { key, note, path, at, spot, facts, anchor: null, pictures: drawn ? { png, screenshot, captureError, screenshotError, captureLog } : null }
+    return { key, note, path, at, spot, text, facts, anchor: null, pictures: drawn ? { png, screenshot, captureError, screenshotError, captureLog } : null }
   })
   marks = [...back, ...marks]
   drawMarks()
@@ -1745,7 +1786,10 @@ function removeMarks(list) {
     render()
   }, BRIEF)
   dropMarks(list)
-  for (const m of list) outbox.remove(m.key)
+  for (const m of list) {
+    takeText(m)
+    outbox.remove(m.key)
+  }
 }
 
 function undoPill() {
@@ -1755,6 +1799,7 @@ function undoPill() {
   css(textButton(row, 'Undo', () => {
     clearTimeout(forget)
     marks = [...marks, ...removed].sort((a, b) => a.key.localeCompare(b.key))
+    removed.forEach(putText)
     hold(removed)
     removed = null
     drawMarks()
@@ -1769,6 +1814,7 @@ function undoPill() {
 // either still on the page or on its way.
 function sendMarks() {
   const batch = marks
+  for (const m of batch) if (m.wrote) sentTexts.set(m.key, m)
   dropMarks(batch)
   const of = batch.length
   post(
@@ -1790,6 +1836,8 @@ function drawMarks() {
       // An inset shadow, not a border, so the number is placed from the edge
       // itself. Browsers round a border's width.
       m.box = make('div', { position: 'absolute', boxShadow: `inset 0 0 0 1.5px ${NUMBER}`, background: 'rgba(10,132,255,.08)', pointerEvents: 'none' }, layer)
+      // In order, which is how the Tab key goes through them.
+      layer.insertBefore(m.box, marks.slice(i + 1).find((next) => next.box)?.box || null)
       m.tag = make('button', {
         position: 'absolute', minWidth: '24px', height: '24px', margin: '0', padding: '0 6px', boxSizing: 'border-box', border: '0', borderRadius: '0',
         background: NUMBER, color: '#fff', font: `700 13px/24px ${FONT}`, textAlign: 'center', cursor: 'pointer', pointerEvents: 'auto'
@@ -1814,6 +1862,7 @@ function placeOf(m) {
     const { selector, ...place } = m.spot
     const host = document.querySelector(selector)
     m.anchor = host && { host, ...place }
+    putText(m)
   }
   return (m.anchor && find(m.anchor)) || { ...m.at, x: m.at.x - window.scrollX, y: m.at.y - window.scrollY }
 }
@@ -1922,26 +1971,70 @@ function noteForm(rect, { text = '', placeholder, actions, enter = actions.lengt
 
 const onEscape = (then) => {
   const onKey = (event) => {
-    if (event.key !== 'Escape') return
+    if (event.key !== 'Escape' || event.isComposing) return
     event.preventDefault()
+    // A dialog on the page would close as well.
+    event.stopPropagation()
+    swallowRelease('Escape')
     then()
   }
   window.addEventListener('keydown', onKey, true)
   return () => window.removeEventListener('keydown', onKey, true)
 }
 
-// Ends the slice or the edit under way, if there is one.
+// Ends the slice or the edit under way, if there is one. Its `mode` is the one
+// to go back to after, and it's `busy` while something is being typed.
 let stop = null
+
+// Slice or Text, while the pencil is on. The switch in the tray stays put when
+// one slice ends and the next starts straight away.
+let mode = null
+function setMode(next) {
+  if (next) {
+    stop.mode = next
+    if (mode === next) return
+    mode = next
+    return render()
+  }
+  queueMicrotask(() => {
+    if (stop?.mode || !mode) return
+    mode = null
+    render()
+  })
+}
+
+function modePill() {
+  const row = pill()
+  css(row, { padding: '5px 6px', gap: '2px' })
+  row.setAttribute('role', 'group')
+  row.setAttribute('aria-label', 'What a click picks')
+  for (const [name, label] of [['slice', 'Slice'], ['text', 'Text']]) {
+    const on = mode === name
+    const el = textButton(row, label, () => switchTo(name))
+    css(el, {
+      height: '32px', padding: '0 14px', borderRadius: '16px', borderColor: 'transparent',
+      background: on ? 'rgba(255,255,255,.92)' : 'none', color: on ? '#1c1c1e' : 'rgba(255,255,255,.85)'
+    })
+    el.setAttribute('aria-pressed', String(on))
+  }
+  return row
+}
+
+function switchTo(name) {
+  if (stop && (!stop.mode || stop.busy || stop.mode === name)) return
+  stop?.()
+  start(name)
+}
 
 // Pressing an annotation's number opens its note again.
 function edit(m) {
-  const slicing = Boolean(stop?.slicing)
+  const back = stop?.mode
   stop?.()
   closeStyles()
   const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z + 1, background: 'rgba(0,0,0,.18)' })
   const done = () => {
     stop()
-    if (slicing) start()
+    if (back) start(back)
     m.tag?.isConnected && m.tag.focus({ preventScroll: true })
   }
   const form = noteForm(placeOf(m), {
@@ -1968,29 +2061,34 @@ function edit(m) {
     leave(form, { origin: '0 0', to: 0.7 })
     unlisten()
   }
-  stop.slicing = slicing // to go back to, also from another annotation
+  stop.mode = back // to go back to, also from another annotation
+  stop.busy = true
 }
 
-function start() {
+// Without a terminal the slice still works, and a line at the top says where
+// the note will go.
+function noTerminal() {
+  if (connection.ok) return null
+  const banner = make('div', {
+    position: 'fixed', top: '14px', left: '50%', transform: 'translateX(-50%)', zIndex: Z + 2, padding: '8px 14px',
+    color: '#fff', font: `13px/1.35 ${FONT}`,
+    pointerEvents: 'none', maxWidth: 'calc(100vw - 28px)', textAlign: 'center'
+  })
+  glass(banner, { ...PANE, radius: 18 })
+  banner.textContent = 'No terminal connected yet. Your note will wait until you run /taglio in Claude Code.'
+  return banner
+}
+
+function start(name = 'slice') {
   if (stop) return
+  if (name === 'text') return startText()
   closeStyles()
   check()
   // Under the pencil, the tray and the annotations, so those can be pressed
   // between slices, and over them during a drag and while a note is typed.
   const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z - 2, cursor: 'crosshair', background: 'rgba(0,0,0,.18)', touchAction: 'none' })
   const box = make('div', { position: 'fixed', zIndex: Z + 1, border: `1.5px solid ${BLUE}`, background: 'rgba(10,132,255,.08)', display: 'none', pointerEvents: 'none', borderRadius: '2px' })
-  // Without a terminal the slice still works, and a line at the top says
-  // where the note will go.
-  let banner = null
-  if (!connection.ok) {
-    banner = make('div', {
-      position: 'fixed', top: '14px', left: '50%', transform: 'translateX(-50%)', zIndex: Z + 2, padding: '8px 14px',
-      color: '#fff', font: `13px/1.35 ${FONT}`,
-      pointerEvents: 'none', maxWidth: 'calc(100vw - 28px)', textAlign: 'center'
-    })
-    glass(banner, { ...PANE, radius: 18 })
-    banner.textContent = 'No terminal connected yet. Your note will wait until you run /taglio in Claude Code.'
-  }
+  const banner = noTerminal()
   let from = null
   let rect = null
   let form = null
@@ -2002,13 +2100,15 @@ function start() {
     banner?.remove()
     if (form) leave(form, { origin: '0 0', to: 0.7 })
     unlisten()
+    setMode(null)
   }
   const unlisten = onEscape(finish)
   stop = finish
-  stop.slicing = true
+  setMode('slice')
 
   const ask = () => {
     const all = marks.length + 1
+    stop.busy = true
     form = noteForm(rect, {
       placeholder: `What should change? ${all > 1 ? `Enter adds, ${COMMAND}+Enter sends all ${all}` : 'Enter sends'}, Esc cancels.`,
       enter: all > 1 ? 0 : 1,
@@ -2071,6 +2171,170 @@ function start() {
   })
 }
 
+// A square beside the text being edited, the size of an annotation's number,
+// or larger for a finger.
+function square(label, path, color, onClick) {
+  const size = window.matchMedia('(pointer: coarse)').matches ? 40 : 24
+  const el = make('button', {
+    position: 'fixed', zIndex: Z + 2, width: `${size}px`, height: `${size}px`, margin: '0', padding: '0', border: '0', borderRadius: '0',
+    display: 'grid', placeItems: 'center', background: color, color: '#fff', cursor: 'pointer'
+  })
+  el.type = 'button'
+  el.title = label
+  el.setAttribute('aria-label', label)
+  el.innerHTML = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="display:block"><path d="${path}"/></svg>`
+  el.addEventListener('click', onClick)
+  return el
+}
+
+const describeText = ({ before, after }) =>
+  after ? `Change the text "${clip(before, 80)}" to "${clip(after, 80)}"` : `Remove the text "${clip(before, 80)}"`
+
+// Text mode: the text under the pointer is outlined, and a click lets you type
+// on it. The tick, or Enter, keeps the change as an annotation. The cross, or
+// Esc, puts the old text back. Either way you can go on to the next text.
+function startText() {
+  closeStyles()
+  check()
+  const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z - 2, background: 'rgba(0,0,0,.18)' })
+  const box = make('div', { position: 'fixed', zIndex: Z + 1, boxShadow: `0 0 0 1.5px ${NUMBER}`, display: 'none', pointerEvents: 'none' })
+  const banner = noTerminal()
+  let over = null
+  let typing = null
+  let frame = 0
+
+  const textAt = (x, y) => seeThrough(() => editable(document.elementFromPoint(x, y)))
+
+  // Follows the text as it's typed or scrolled, and leaves a hole in the shade
+  // over it, so a click there moves the caret.
+  const place = () => {
+    const el = typing ? typing.el : over
+    if (typing && !el.isConnected) return drop()
+    if (!el) {
+      frame = 0
+      return css(box, { display: 'none' })
+    }
+    const r = el.getBoundingClientRect()
+    const [left, top, right, bottom] = [r.left - 3, r.top - 3, r.right + 3, r.bottom + 3]
+    css(box, { display: 'block', left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` })
+    if (typing) {
+      const size = typing.keep.offsetWidth
+      const width = document.documentElement.clientWidth
+      const x = Math.max(0, Math.min(right, width - size * 2))
+      const y = bottom + size <= window.innerHeight ? bottom : Math.max(0, top - size)
+      css(typing.keep, { left: `${x}px`, top: `${y}px` })
+      css(typing.discard, { left: `${x + size}px`, top: `${y}px` })
+      shade.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${left}px ${top}px, ${left}px ${bottom}px, ${right}px ${bottom}px, ${right}px ${top}px, ${left}px ${top}px)`
+    }
+    frame = requestAnimationFrame(place)
+  }
+  const follow = () => {
+    cancelAnimationFrame(frame)
+    place()
+  }
+
+  // Ends the typing, with the old text back on the page.
+  const close = () => {
+    const { session, keep, discard } = typing
+    const typed = session.end()
+    typing = over = null
+    stop.busy = false
+    keep.remove()
+    discard.remove()
+    css(shade, { clipPath: '', zIndex: Z - 2 })
+    follow()
+    return typed
+  }
+  const drop = () => {
+    const { mark } = typing
+    close()
+    if (mark) putText(mark)
+  }
+  const keep = () => {
+    const { el, mark } = typing
+    const to = close()
+    if (!el.isConnected) return
+    // Text changed a second time is still one change from what's in the code.
+    if (mark) takeText(mark)
+    const from = mark ? mark.text.from : rawText(el)
+    const before = readText(el)
+    const trial = writeText(textNodes(el), to)
+    const text = { from, to: rawText(el), before, after: readText(el) }
+    takeBack(trial)
+    const same = text.before === text.after
+    if (mark && (same || text.to === mark.text.to)) return same ? removeMarks([mark]) : putText(mark)
+    if (same) return
+    if (mark) {
+      mark.box?.remove()
+      mark.box = null
+    }
+    const note = mark ? mark.note.replace(describeText(mark.text), () => describeText(text)) : describeText(text)
+    addMark(el.getBoundingClientRect(), note, { el, text, old: mark })
+  }
+  const open = (el, x, y) => {
+    const mark = marks.find((m) => m.wrote && m.anchor?.host === el)
+    css(shade, { zIndex: Z + 1 })
+    banner?.remove()
+    typing = {
+      el,
+      mark,
+      keep: square('Add this change', 'M1.5 6.5l3 3 6-7', NUMBER, keep),
+      discard: square('Discard this change', 'M2 2l8 8M10 2l-8 8', '#48484a', drop),
+      session: seeThrough(() => typeOn(el, { x, y, onKey }))
+    }
+    stop.busy = true
+    follow()
+    arrive(typing.keep, { origin: '0 0' })
+    arrive(typing.discard, { origin: '0 0' })
+  }
+  const onKey = (event) => {
+    if (event.isComposing) return false
+    if (event.key === 'Tab') typing.keep.focus({ preventScroll: true })
+    else if (event.key !== 'Enter') return false
+    else {
+      swallowRelease('Enter')
+      keep()
+      if ((event.metaKey || event.ctrlKey) && marks.length) {
+        stop()
+        sendMarks()
+      }
+    }
+    return true
+  }
+
+  shade.addEventListener('pointermove', (event) => {
+    if (typing || event.pointerType === 'touch') return
+    over = textAt(event.clientX, event.clientY)
+    shade.style.cursor = over ? 'text' : 'default'
+    if (!frame) place()
+  })
+  // Pressing beside the text leaves the caret where it is.
+  shade.addEventListener('mousedown', (event) => typing && event.preventDefault())
+  shade.addEventListener('click', (event) => {
+    if (!typing) {
+      const el = textAt(event.clientX, event.clientY)
+      if (el) open(el, event.clientX, event.clientY)
+    } else if (typing.session.changed()) {
+      // Something is typed, so ask for the tick or the cross.
+      arrive(typing.keep, { from: 0.7, origin: '0 0' })
+      arrive(typing.discard, { from: 0.7, origin: '0 0' })
+    } else drop()
+  })
+
+  const unlisten = onEscape(() => (typing ? drop() : stop()))
+  stop = () => {
+    if (typing) drop()
+    stop = null
+    cancelAnimationFrame(frame)
+    shade.remove()
+    box.remove()
+    banner?.remove()
+    unlisten()
+    setMode(null)
+  }
+  setMode('text')
+}
+
 function send(slice, note) {
   const key = newKey()
   const { facts, pictures } = capture(slice)
@@ -2131,9 +2395,9 @@ export function mount({ port = 4519, server } = {}) {
   flush()
   watchConnection()
   window.addEventListener('keydown', (event) => {
-    if (event.altKey && event.shiftKey && event.code === 'KeyS') {
-      event.preventDefault()
-      start()
-    }
+    const name = event.altKey && event.shiftKey && { KeyS: 'slice', KeyT: 'text' }[event.code]
+    if (!name) return
+    event.preventDefault()
+    switchTo(name)
   })
 }

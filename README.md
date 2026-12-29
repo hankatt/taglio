@@ -56,6 +56,20 @@ Linux) sends them all. Before you send, press a number to change or remove its n
 keeps your annotations, so you can use the page and press the pencil again to add more. They stay
 through a reload, in the same tab. Clear and Remove can be undone for 6 seconds.
 
+#### Changing text by typing on it
+
+Press Text in the bar beside the pencil, or Alt+Shift+T, and click some text on the page. Type the new
+wording right there. Two squares sit at its corner. The blue tick, or Enter, keeps the change as a
+numbered annotation, and the X, or Esc, puts the old text back. Then click the next text, or press Slice
+to go back to slicing. Claude Code gets the exact old and new text with the element and its pictures.
+Cmd+Enter (Ctrl+Enter on Windows and Linux) keeps the change and sends everything.
+
+The page shows your text until Claude's change comes in. Removing the annotation, or cancelling it after
+it's sent, brings back the old text. Text in a picture, a canvas, an SVG or a form field can't be typed
+on, and neither can line breaks, so slice those and write a note.
+
+#### After you send
+
 Once sent, they share one bar in the tray, like "Processing 2 of 4". Press it to see each one, and to
 cancel any that Claude hasn't started. A single note has a cross for that too. An `onNote` command has already run by then, so cancelling
 doesn't take back an issue it filed.

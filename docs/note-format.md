@@ -47,6 +47,7 @@ running. An iOS app built before the last edit is one example.
 | `failedRequests` | Up to 20 requests since the page loaded that got a status of 400 or more, each with `url`, `status`, `type` (like `fetch` or `img`) and `secondsBefore`. Chrome, Edge and Firefox report these. Safari doesn't, and a request to another site shows no status unless that site allows it. |
 | `styleChanges` | CSS changed in the browser's inspector, described below. Only in a note sent with the tray's Style changes button. Such a note has no slice: `rect`, `image` and `screenshot` are null and `elements` is empty. When nothing was typed, `note` is a line like `3 style changes from the inspector`. |
 | `annotation` | Only when several annotations were sent together: `number`, as shown on the page, `of` how many. Each is a note of its own. |
+| `textChange` | Only when the user typed new text on the page: the element's whole text `before` and `after`, with a line end for each `<br>`. `after` is empty when they removed it. `elements` describes the page with the old text, and the pictures show the new one. |
 | `captureError`, `screenshotError` | Why the slice's or the window's picture is missing, or null. |
 | `captureLog` | Each drawing step with its time, to show where a slow picture spent it. |
 
