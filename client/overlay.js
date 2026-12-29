@@ -1,5 +1,5 @@
 // The taglio overlay: a pencil in the page's bottom left corner. Press it, or
-// Alt+Shift+S, drag round what you mean (or click one element), type a note
+// Alt+Shift+S, drag round what you mean (or click something without text), type a note
 // and press Enter or Send. Esc cancels. It sends the note to `taglio watch`
 // in your terminal, which saves it and hands it to Claude Code, with:
 //
@@ -13,8 +13,7 @@
 // and lets you slice the next thing. Send all sends each as a note of its own.
 // Once there are annotations, Enter adds and Cmd or Ctrl+Enter sends them all.
 //
-// While the pencil is on, the tray switches between Slice and Text. In Text
-// mode (or with Alt+Shift+T) you click some text and type on it. The tick keeps
+// Clicking some text, rather than dragging, lets you type on it. The tick keeps
 // the change as an annotation with the old and new text, and the cross puts the
 // old text back (text.js).
 //
@@ -774,6 +773,7 @@ const callWatch = (path, init = {}) => {
 
 let button = null
 let dot = null
+let lit = null // the pencil's other face, while it's on
 
 async function check() {
   let next = { ok: false, project: null, pair: false }
@@ -823,7 +823,12 @@ function paintButton() {
   if (!button) return
   css(dot, { background: connection.ok ? '#30d158' : connection.pair ? '#ffd60a' : '#8e8e93' })
   const n = styles ? count(styles.edits()) : 0
-  button.title = n
+  const on = Boolean(stop?.slicing)
+  css(lit, { opacity: on ? '1' : '0', scale: on ? '1' : '.4', rotate: on ? '0deg' : '-90deg' })
+  button.setAttribute('aria-pressed', String(on))
+  button.title = on
+    ? 'taglio is on. Press again or Esc to turn it off'
+    : n
     ? `See ${amount(styles.edits())}. Alt+Shift+S slices`
     : connection.ok
     ? `taglio, connected to ${connection.project} (Alt+Shift+S)`
@@ -1575,7 +1580,6 @@ function render() {
   if (edits.length) wanted.push(['styles', String(count(edits)), () => stylesPill(edits)])
   if (removed) wanted.push(['undo', removed.map((m) => m.key).join(), undoPill])
   if (marks.length) wanted.push(['marks', `${marks.length} ${elsewhere()}`, marksPill])
-  if (mode) wanted.push(['mode', mode, modePill])
 
   const tops = new Map([...rows].map(([key, { el }]) => [key, el.offsetTop - tray.offsetHeight]))
   const keys = new Set(wanted.map(([key]) => key))
@@ -1982,59 +1986,18 @@ const onEscape = (then) => {
   return () => window.removeEventListener('keydown', onKey, true)
 }
 
-// Ends the slice or the edit under way, if there is one. Its `mode` is the one
-// to go back to after, and it's `busy` while something is being typed.
+// Ends the slice or the edit under way, if there is one.
 let stop = null
-
-// Slice or Text, while the pencil is on. The switch in the tray stays put when
-// one slice ends and the next starts straight away.
-let mode = null
-function setMode(next) {
-  if (next) {
-    stop.mode = next
-    if (mode === next) return
-    mode = next
-    return render()
-  }
-  queueMicrotask(() => {
-    if (stop?.mode || !mode) return
-    mode = null
-    render()
-  })
-}
-
-function modePill() {
-  const row = pill()
-  css(row, { padding: '5px 6px', gap: '2px' })
-  row.setAttribute('role', 'group')
-  row.setAttribute('aria-label', 'What a click picks')
-  for (const [name, label] of [['slice', 'Slice'], ['text', 'Text']]) {
-    const on = mode === name
-    const el = textButton(row, label, () => switchTo(name))
-    css(el, {
-      height: '32px', padding: '0 14px', borderRadius: '16px', borderColor: 'transparent',
-      background: on ? 'rgba(255,255,255,.92)' : 'none', color: on ? '#1c1c1e' : 'rgba(255,255,255,.85)'
-    })
-    el.setAttribute('aria-pressed', String(on))
-  }
-  return row
-}
-
-function switchTo(name) {
-  if (stop && (!stop.mode || stop.busy || stop.mode === name)) return
-  stop?.()
-  start(name)
-}
 
 // Pressing an annotation's number opens its note again.
 function edit(m) {
-  const back = stop?.mode
+  const slicing = Boolean(stop?.slicing)
   stop?.()
   closeStyles()
   const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z + 1, background: 'rgba(0,0,0,.18)' })
   const done = () => {
     stop()
-    if (back) start(back)
+    if (slicing) start()
     m.tag?.isConnected && m.tag.focus({ preventScroll: true })
   }
   const form = noteForm(placeOf(m), {
@@ -2061,8 +2024,8 @@ function edit(m) {
     leave(form, { origin: '0 0', to: 0.7 })
     unlisten()
   }
-  stop.mode = back // to go back to, also from another annotation
-  stop.busy = true
+  stop.slicing = slicing // to go back to, also from another annotation
+  paintButton()
 }
 
 // Without a terminal the slice still works, and a line at the top says where
@@ -2077,98 +2040,6 @@ function noTerminal() {
   glass(banner, { ...PANE, radius: 18 })
   banner.textContent = 'No terminal connected yet. Your note will wait until you run /taglio in Claude Code.'
   return banner
-}
-
-function start(name = 'slice') {
-  if (stop) return
-  if (name === 'text') return startText()
-  closeStyles()
-  check()
-  // Under the pencil, the tray and the annotations, so those can be pressed
-  // between slices, and over them during a drag and while a note is typed.
-  const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z - 2, cursor: 'crosshair', background: 'rgba(0,0,0,.18)', touchAction: 'none' })
-  const box = make('div', { position: 'fixed', zIndex: Z + 1, border: `1.5px solid ${BLUE}`, background: 'rgba(10,132,255,.08)', display: 'none', pointerEvents: 'none', borderRadius: '2px' })
-  const banner = noTerminal()
-  let from = null
-  let rect = null
-  let form = null
-
-  const finish = () => {
-    stop = null
-    shade.remove()
-    box.remove()
-    banner?.remove()
-    if (form) leave(form, { origin: '0 0', to: 0.7 })
-    unlisten()
-    setMode(null)
-  }
-  const unlisten = onEscape(finish)
-  stop = finish
-  setMode('slice')
-
-  const ask = () => {
-    const all = marks.length + 1
-    stop.busy = true
-    form = noteForm(rect, {
-      placeholder: `What should change? ${all > 1 ? `Enter adds, ${COMMAND}+Enter sends all ${all}` : 'Enter sends'}, Esc cancels.`,
-      enter: all > 1 ? 0 : 1,
-      actions: [
-        ['Add', (note) => {
-          finish()
-          addMark(rect, note)
-          start()
-        }],
-        [all > 1 ? `Send all ${all}` : 'Send', (note) => {
-          finish()
-          if (all > 1) {
-            addMark(rect, note)
-            sendMarks()
-          } else send(rect, note)
-        }]
-      ]
-    })
-  }
-
-  // Pointer events, so a finger drags as a mouse does. Only the first finger.
-  shade.addEventListener('pointerdown', (event) => {
-    event.preventDefault()
-    if (form || from || !event.isPrimary) return
-    shade.setPointerCapture(event.pointerId)
-    shade.style.zIndex = Z + 1
-    from = { x: event.clientX, y: event.clientY }
-    css(box, { display: 'block', left: `${from.x}px`, top: `${from.y}px`, width: '0', height: '0' })
-  })
-  shade.addEventListener('pointermove', (event) => {
-    if (!from || !event.isPrimary) return
-    const x = Math.min(from.x, event.clientX)
-    const y = Math.min(from.y, event.clientY)
-    css(box, { left: `${x}px`, top: `${y}px`, width: `${Math.abs(event.clientX - from.x)}px`, height: `${Math.abs(event.clientY - from.y)}px` })
-  })
-  // The system took the finger over, for a gesture of its own.
-  shade.addEventListener('pointercancel', () => {
-    if (!from) return
-    from = null
-    shade.style.zIndex = Z - 2
-    box.style.display = 'none'
-  })
-  shade.addEventListener('pointerup', (event) => {
-    if (!from || !event.isPrimary) return
-    let x = Math.min(from.x, event.clientX)
-    let y = Math.min(from.y, event.clientY)
-    let width = Math.abs(event.clientX - from.x)
-    let height = Math.abs(event.clientY - from.y)
-    // A click rather than a drag takes the element under it.
-    if (width < 8 && height < 8) {
-      const el = seeThrough(() => document.elementFromPoint(event.clientX, event.clientY))
-      if (el) ({ x, y, width, height } = el.getBoundingClientRect())
-      css(box, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` })
-    }
-    from = null
-    rect = { x, y, width, height }
-    shade.style.cursor = 'default'
-    banner?.remove()
-    ask()
-  })
 }
 
 // A square beside the text being edited, the size of an annotation's number,
@@ -2190,33 +2061,85 @@ function square(label, path, color, onClick) {
 const describeText = ({ before, after }) =>
   after ? `Change the text "${clip(before, 80)}" to "${clip(after, 80)}"` : `Remove the text "${clip(before, 80)}"`
 
-// Text mode: the text under the pointer is outlined, and a click lets you type
-// on it. The tick, or Enter, keeps the change as an annotation. The cross, or
-// Esc, puts the old text back. Either way you can go on to the next text.
-function startText() {
+// With the pencil on, a drag slices and a click on some text lets you type on
+// it. The pointer says which: a text cursor and an outline over text, and a
+// cross elsewhere. A click where there's no text slices that element.
+//
+// The tick, or Enter, keeps typed text as an annotation. The cross, or Esc,
+// puts the old text back. Either way the pencil stays on.
+function start() {
+  if (stop) return
   closeStyles()
   check()
-  const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z - 2, background: 'rgba(0,0,0,.18)' })
-  const box = make('div', { position: 'fixed', zIndex: Z + 1, boxShadow: `0 0 0 1.5px ${NUMBER}`, display: 'none', pointerEvents: 'none' })
+  // Under the pencil, the tray and the annotations, so those can be pressed
+  // between slices, and over them during a drag and while something is typed.
+  const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z - 2, cursor: 'crosshair', background: 'rgba(0,0,0,.18)', touchAction: 'none' })
+  const box = make('div', { position: 'fixed', zIndex: Z + 1, border: `1.5px solid ${BLUE}`, background: 'rgba(10,132,255,.08)', display: 'none', pointerEvents: 'none', borderRadius: '2px' })
+  const outline = make('div', { position: 'fixed', zIndex: Z + 1, boxShadow: `0 0 0 1.5px ${NUMBER}`, display: 'none', pointerEvents: 'none' })
   const banner = noTerminal()
-  let over = null
+  let from = null // where a press began
+  let form = null
+  let over = null // the text under the pointer
   let typing = null
   let frame = 0
+  let ignore = false // the click that follows a drag, or that ends the typing
 
-  const textAt = (x, y) => seeThrough(() => editable(document.elementFromPoint(x, y)))
+  const finish = () => {
+    if (typing) drop()
+    stop = null
+    cancelAnimationFrame(frame)
+    shade.remove()
+    box.remove()
+    outline.remove()
+    banner?.remove()
+    if (form) leave(form, { origin: '0 0', to: 0.7 })
+    unlisten()
+    paintButton()
+  }
+  const unlisten = onEscape(() => (typing ? drop() : finish()))
+  stop = finish
+  stop.slicing = true
+  paintButton()
+
+  const ask = (rect) => {
+    const all = marks.length + 1
+    hover(null)
+    shade.style.zIndex = Z + 1
+    shade.style.cursor = 'default'
+    banner?.remove()
+    css(box, { display: 'block', left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px` })
+    form = noteForm(rect, {
+      placeholder: `What should change? ${all > 1 ? `Enter adds, ${COMMAND}+Enter sends all ${all}` : 'Enter sends'}, Esc cancels.`,
+      enter: all > 1 ? 0 : 1,
+      actions: [
+        ['Add', (note) => {
+          finish()
+          addMark(rect, note)
+          start()
+        }],
+        [all > 1 ? `Send all ${all}` : 'Send', (note) => {
+          finish()
+          if (all > 1) {
+            addMark(rect, note)
+            sendMarks()
+          } else send(rect, note)
+        }]
+      ]
+    })
+  }
+
+  const elementAt = (event) => seeThrough(() => document.elementFromPoint(event.clientX, event.clientY))
 
   // Follows the text as it's typed or scrolled, and leaves a hole in the shade
   // over it, so a click there moves the caret.
   const place = () => {
+    frame = 0
     const el = typing ? typing.el : over
     if (typing && !el.isConnected) return drop()
-    if (!el) {
-      frame = 0
-      return css(box, { display: 'none' })
-    }
+    if (!el) return css(outline, { display: 'none' })
     const r = el.getBoundingClientRect()
     const [left, top, right, bottom] = [r.left - 3, r.top - 3, r.right + 3, r.bottom + 3]
-    css(box, { display: 'block', left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` })
+    css(outline, { display: 'block', left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` })
     if (typing) {
       const size = typing.keep.offsetWidth
       const width = document.documentElement.clientWidth
@@ -2232,16 +2155,21 @@ function startText() {
     cancelAnimationFrame(frame)
     place()
   }
+  const hover = (el) => {
+    if (over === el) return
+    over = el
+    shade.style.cursor = el ? 'text' : 'crosshair'
+    follow()
+  }
 
   // Ends the typing, with the old text back on the page.
   const close = () => {
     const { session, keep, discard } = typing
     const typed = session.end()
     typing = over = null
-    stop.busy = false
     keep.remove()
     discard.remove()
-    css(shade, { clipPath: '', zIndex: Z - 2 })
+    css(shade, { clipPath: '', zIndex: Z - 2, cursor: 'crosshair' })
     follow()
     return typed
   }
@@ -2273,7 +2201,7 @@ function startText() {
   }
   const open = (el, x, y) => {
     const mark = marks.find((m) => m.wrote && m.anchor?.host === el)
-    css(shade, { zIndex: Z + 1 })
+    css(shade, { zIndex: Z + 1, cursor: 'default' })
     banner?.remove()
     typing = {
       el,
@@ -2282,7 +2210,6 @@ function startText() {
       discard: square('Discard this change', 'M2 2l8 8M10 2l-8 8', '#48484a', drop),
       session: seeThrough(() => typeOn(el, { x, y, onKey }))
     }
-    stop.busy = true
     follow()
     arrive(typing.keep, { origin: '0 0' })
     arrive(typing.discard, { origin: '0 0' })
@@ -2295,44 +2222,80 @@ function startText() {
       swallowRelease('Enter')
       keep()
       if ((event.metaKey || event.ctrlKey) && marks.length) {
-        stop()
+        finish()
         sendMarks()
       }
     }
     return true
   }
 
+  // Pointer events, so a finger drags as a mouse does. Only the first finger.
+  shade.addEventListener('pointerdown', (event) => {
+    event.preventDefault()
+    if (form || from || !event.isPrimary || event.button) return
+    ignore = false
+    if (typing) {
+      // Something is typed, so ask for the tick or the cross.
+      if (typing.session.changed()) {
+        for (const el of [typing.keep, typing.discard]) arrive(el, { from: 0.7, origin: '0 0' })
+        ignore = true
+        return
+      }
+      drop()
+      // A press beside the text only ends the typing, unless it's on other text.
+      ignore = !editable(elementAt(event))
+    }
+    shade.setPointerCapture(event.pointerId)
+    from = { x: event.clientX, y: event.clientY }
+  })
   shade.addEventListener('pointermove', (event) => {
-    if (typing || event.pointerType === 'touch') return
-    over = textAt(event.clientX, event.clientY)
-    shade.style.cursor = over ? 'text' : 'default'
-    if (!frame) place()
+    if (form || typing || !event.isPrimary) return
+    if (!from) return event.pointerType === 'touch' ? undefined : hover(editable(elementAt(event)))
+    const width = Math.abs(event.clientX - from.x)
+    const height = Math.abs(event.clientY - from.y)
+    if (!from.drag && width < 8 && height < 8) return
+    if (!from.drag) {
+      from.drag = true
+      hover(null)
+      css(shade, { zIndex: Z + 1, cursor: 'crosshair' })
+    }
+    css(box, { display: 'block', left: `${Math.min(from.x, event.clientX)}px`, top: `${Math.min(from.y, event.clientY)}px`, width: `${width}px`, height: `${height}px` })
+  })
+  // The system took the finger over, for a gesture of its own.
+  shade.addEventListener('pointercancel', () => {
+    if (!from) return
+    from = null
+    shade.style.zIndex = Z - 2
+    box.style.display = 'none'
+  })
+  shade.addEventListener('pointerup', (event) => {
+    if (!from || !event.isPrimary) return
+    const { x, y, drag } = from
+    from = null
+    if (!drag) return // the click comes next
+    ignore = true
+    const width = Math.abs(event.clientX - x)
+    const height = Math.abs(event.clientY - y)
+    // Dragged back to where it began, so there's nothing in it.
+    if (width < 8 && height < 8) {
+      css(box, { display: 'none' })
+      css(shade, { zIndex: Z - 2 })
+      return
+    }
+    ask({ x: Math.min(x, event.clientX), y: Math.min(y, event.clientY), width, height })
+  })
+  // A click rather than pointerup, which is when a phone lets the keyboard open.
+  shade.addEventListener('click', (event) => {
+    if (ignore || form || typing) return
+    const el = elementAt(event)
+    const text = editable(el)
+    if (text) return open(text, event.clientX, event.clientY)
+    if (!el) return
+    const { x, y, width, height } = el.getBoundingClientRect()
+    ask({ x, y, width, height })
   })
   // Pressing beside the text leaves the caret where it is.
   shade.addEventListener('mousedown', (event) => typing && event.preventDefault())
-  shade.addEventListener('click', (event) => {
-    if (!typing) {
-      const el = textAt(event.clientX, event.clientY)
-      if (el) open(el, event.clientX, event.clientY)
-    } else if (typing.session.changed()) {
-      // Something is typed, so ask for the tick or the cross.
-      arrive(typing.keep, { from: 0.7, origin: '0 0' })
-      arrive(typing.discard, { from: 0.7, origin: '0 0' })
-    } else drop()
-  })
-
-  const unlisten = onEscape(() => (typing ? drop() : stop()))
-  stop = () => {
-    if (typing) drop()
-    stop = null
-    cancelAnimationFrame(frame)
-    shade.remove()
-    box.remove()
-    banner?.remove()
-    unlisten()
-    setMode(null)
-  }
-  setMode('text')
 }
 
 function send(slice, note) {
@@ -2360,6 +2323,13 @@ export function mount({ port = 4519, server } = {}) {
   button.type = 'button'
   // Material Icons "edit".
   button.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>'
+  // On, it turns white with a magenta ring, and the pencil becomes a cross.
+  lit = make('span', {
+    position: 'absolute', inset: '0', borderRadius: '50%', display: 'grid', placeItems: 'center', background: '#fff', color: '#c4119f',
+    boxShadow: '0 0 0 3px #ff3ed6', opacity: '0',
+    transition: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'opacity 140ms' : 'scale 320ms cubic-bezier(.3, 1.5, .5, 1), rotate 320ms cubic-bezier(.3, 1.3, .5, 1), opacity 140ms'
+  }, button)
+  lit.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5l11 11M13.5 2.5l-11 11"/></svg>'
   dot = make('span', {
     position: 'absolute', right: '1px', bottom: '1px', width: '11px', height: '11px', borderRadius: '50%',
     border: '2px solid #fff', boxSizing: 'border-box', background: '#8e8e93'
@@ -2395,9 +2365,8 @@ export function mount({ port = 4519, server } = {}) {
   flush()
   watchConnection()
   window.addEventListener('keydown', (event) => {
-    const name = event.altKey && event.shiftKey && { KeyS: 'slice', KeyT: 'text' }[event.code]
-    if (!name) return
+    if (!event.altKey || !event.shiftKey || event.code !== 'KeyS') return
     event.preventDefault()
-    switchTo(name)
+    start()
   })
 }

@@ -1,4 +1,4 @@
-// Editing the page's own text in place, for the overlay's Text mode. You type
+// Editing the page's own text in place, for the overlay. You type
 // on the element itself. Afterwards every node goes back to where it was and
 // only the text in it is changed, since React and other frameworks hold on to
 // the nodes they made, and fail when one has been removed.

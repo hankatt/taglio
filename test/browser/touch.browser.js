@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { browserTest, until, wait } from './chrome.js'
 
-browserTest('a finger can tap an element or drag round one', async (p) => {
+browserTest('a finger can tap text to type on it, or drag round something', async (p) => {
   await p.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 750, deviceScaleFactor: 2, mobile: true })
   await p.send('Emulation.setTouchEmulationEnabled', { enabled: true })
   await p.reload()
@@ -27,8 +27,15 @@ browserTest('a finger can tap an element or drag round one', async (p) => {
 
   await pencil()
   await tap(buy.x + 20, buy.y + 20)
-  const tapped = await send('Tapped')
-  assert.equal(Math.round(tapped.rect.width), Math.round(buy.width))
+  await p.type('Now ')
+  await wait(100) // the tick follows the text's size
+  const keep = await p.find('Add this change')
+  await tap(keep.x, keep.y)
+  const [mark] = await p.marks()
+  assert.match(mark.note, /^Change the text "Buy" to ".*Now/)
+  const clear = await p.find('Clear')
+  await tap(clear.x, clear.y)
+  await p.key('Escape')
 
   const before = await p.run('scrollY')
   await pencil()

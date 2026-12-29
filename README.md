@@ -41,8 +41,9 @@ Then:
 
 1. Start your dev server and open the app. A magenta pencil sits in the bottom left corner.
 2. Open Claude Code in the project folder and type `/taglio`. The dot on the pencil turns green.
-3. Press the pencil, or Alt+Shift+S. Drag round what you mean, or click a single element. Type the
-   note and press Enter. Esc cancels.
+3. Press the pencil, or Alt+Shift+S. Drag round what you mean, or click something without text, like an image. Type the
+   note and press Enter. Esc cancels. While the
+   pencil is on, it's white with a cross. Press it again, or Esc, to turn it off.
 
 You can start slicing before step 2. Notes wait in the browser, through reloads, and go to the
 terminal as soon as it connects.
@@ -58,10 +59,11 @@ through a reload, in the same tab. Clear and Remove can be undone for 6 seconds.
 
 #### Changing text by typing on it
 
-Press Text in the bar beside the pencil, or Alt+Shift+T, and click some text on the page. Type the new
-wording right there. Two squares sit at its corner. The blue tick, or Enter, keeps the change as a
-numbered annotation, and the X, or Esc, puts the old text back. Then click the next text, or press Slice
-to go back to slicing. Claude Code gets the exact old and new text with the element and its pictures.
+With the pencil on, click some text instead of dragging. The cursor turns into a text cursor and an
+outline shows what you'd change. Type the new wording right there. Two squares sit at its corner. The
+blue tick, or Enter, keeps the change as a numbered annotation, and the X, or Esc, puts the old text
+back. Then click the next text, or drag to slice. To write a note about some text, drag round it.
+Claude Code gets the exact old and new text with the element and its pictures.
 Cmd+Enter (Ctrl+Enter on Windows and Linux) keeps the change and sends everything.
 
 The page shows your text until Claude's change comes in. Removing the annotation, or cancelling it after

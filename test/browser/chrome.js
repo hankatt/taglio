@@ -149,7 +149,16 @@ async function setUp({ host = 'localhost', flags = [], bundled = false } = {}) {
     await click(x, y)
   }
   const middle = (selector) => run(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + 20, y: r.y + 20 } })()`)
+  // Drags from corner to corner of what's in view of an element.
   const slice = async (selector) => {
+    const r = await run(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x, y: r.y, right: Math.min(r.right, innerWidth - 1), bottom: r.bottom } })()`)
+    await mouse('mousePressed', r.x, r.y, 1)
+    await mouse('mouseMoved', r.x + 30, r.y + 20, 1)
+    await mouse('mouseMoved', r.right, r.bottom, 1)
+    await mouse('mouseReleased', r.right, r.bottom)
+    await wait(250)
+  }
+  const clickOn = async (selector) => {
     const { x, y } = await middle(selector)
     await click(x, y)
   }
@@ -165,7 +174,7 @@ async function setUp({ host = 'localhost', flags = [], bundled = false } = {}) {
   }
 
   return {
-    ...page, port, root, url, lines, startWatch, stopWatch, mouse, press, click, buttons, find, button, middle, slice, slicing, pencil, type, key,
+    ...page, port, root, url, lines, startWatch, stopWatch, mouse, press, click, buttons, find, button, middle, slice, clickOn, slicing, pencil, type, key,
     storage: `taglio:${port}`,
     reload: async (ms = 1500) => {
       await send('Page.reload')

@@ -4,7 +4,7 @@ import { browserTest, until, wait } from './chrome.js'
 const all = (p) => p.run(`(() => { const r = document.createRange(); r.selectNodeContents(document.activeElement); getSelection().removeAllRanges(); getSelection().addRange(r) })()`)
 const text = (p, selector) => p.run(`document.querySelector('${selector}').textContent`)
 const typeOver = async (p, selector, words) => {
-  await p.slice(selector)
+  await p.clickOn(selector)
   await all(p)
   await p.type(words)
   await wait(100) // the tick follows the text's size
@@ -19,7 +19,6 @@ browserTest('text typed on the page becomes an annotation with the old and new t
     for (const type of ['keydown', 'keyup', 'click', 'input']) document.addEventListener(type, (e) => e.target.closest('[data-taglio]') || heard.push(type))
   })()`)
   await p.pencil()
-  await p.button('Text')
   await typeOver(p, 'h1', 'We built it')
   assert.deepEqual(await p.run('heard'), [], 'the page hears none of the typing')
   await p.find('Discard this change')
@@ -30,7 +29,7 @@ browserTest('text typed on the page becomes an annotation with the old and new t
 
   // A button, where the space bar is a press.
   await p.run(`document.querySelector('#buy').onclick = () => heard.push('bought')`)
-  await p.slice('#buy')
+  await p.clickOn('#buy')
   await all(p)
   await p.type('Buy')
   await p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' })
@@ -65,7 +64,7 @@ browserTest('text typed on the page becomes an annotation with the old and new t
 })
 
 browserTest('the cross, Esc and Remove put the old text back, and a reload keeps the change', async (p) => {
-  await p.run(`dispatchEvent(new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyT' }))`)
+  await p.run(`dispatchEvent(new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyS' }))`)
   await typeOver(p, '#buy', 'Get')
   await p.click(900, 600)
   assert.equal(await text(p, '#buy'), 'Get', 'a click beside it keeps what was typed')
@@ -74,7 +73,7 @@ browserTest('the cross, Esc and Remove put the old text back, and a reload keeps
   await typeOver(p, '#buy', 'Get')
   await p.key('Escape')
   assert.equal(await text(p, '#buy'), 'Buy')
-  await p.slice('#buy')
+  await p.clickOn('#buy')
   await p.key('Enter')
   assert.deepEqual(await p.marks(), [], 'the same text adds nothing')
 
@@ -84,7 +83,7 @@ browserTest('the cross, Esc and Remove put the old text back, and a reload keeps
   assert.ok(await p.run('document.documentElement.scrollWidth <= innerWidth'))
   await p.key('Escape')
   await wait(300)
-  assert.ok(!(await p.buttons()).some((b) => b.text === 'Text'), 'Esc turns the pencil off')
+  assert.ok(!(await p.slicing()), 'Esc turns the pencil off')
   await p.reload()
   assert.ok(await until(async () => (await text(p, '#edge')) === 'Side'), 'the change is back after a reload')
   await p.click(mark.tagX + 4, mark.tagY + 12)
@@ -96,18 +95,39 @@ browserTest('the cross, Esc and Remove put the old text back, and a reload keeps
   assert.equal(await text(p, '#edge'), 'Edge')
 })
 
-browserTest('Slice still slices after Text, and Cmd+Enter sends a text change at once', async (p) => {
+browserTest('a drag over text slices, a click on it types, and the pointer says which', async (p) => {
+  const cursor = () => p.run(`[...document.querySelectorAll('div[data-taglio]')].find((el) => el.style.inset === '0px').style.cursor`)
+  await p.run(`document.body.insertAdjacentHTML('beforeend', '<div id="picture" style="position:absolute;left:600px;top:300px;width:200px;height:120px;background:#648"></div>')`)
+  const pressed = () => p.run(`document.querySelector('button[data-taglio][aria-pressed]').getAttribute('aria-pressed')`)
+  assert.equal(await pressed(), 'false')
   await p.pencil()
-  await p.button('Text')
-  await p.button('Slice')
-  assert.ok(await p.slicing())
-  await p.slice('#buy')
+  assert.equal(await pressed(), 'true')
+  await p.pencil()
+  assert.equal(await pressed(), 'false')
+  await p.pencil()
+  await p.mouse('mouseMoved', 120, 100)
+  assert.equal(await cursor(), 'text')
+  await p.mouse('mouseMoved', 700, 350)
+  assert.equal(await cursor(), 'crosshair')
+
+  await p.slice('h1')
   await p.find('Send')
   await p.key('Escape')
   await p.pencil()
-  await p.button('Text')
+  await p.clickOn('#picture')
+  await p.type('Brighter')
+  await p.button('Add')
+  assert.deepEqual((await p.marks()).map((m) => [m.x, m.y, m.width, m.height]), [[600, 300, 200, 120]], 'a click without text takes the element')
+
+  // From one text straight to another, and a press beside it only ends it.
+  await p.clickOn('h1')
+  await p.clickOn('#two')
+  assert.equal(await p.run('document.activeElement.id'), 'two')
+  await p.click(700, 600)
+  assert.equal(await p.run(`document.querySelectorAll('textarea[data-taglio]').length`), 0)
+  assert.ok(await p.slicing())
   await typeOver(p, '#two', 'Second')
   await p.key('Enter', { command: true })
-  assert.ok(await until(() => p.notes().length === 1))
-  assert.deepEqual(p.record(p.notes()[0]).textChange, { before: 'Two', after: 'Second' })
+  assert.ok(await until(() => p.notes().length === 2))
+  assert.deepEqual(p.record(p.notes()[1]).textChange, { before: 'Two', after: 'Second' })
 })
