@@ -32,11 +32,14 @@ function watch() {
   // A person at a terminal gets readable lines; Claude Code, reading the
   // output through a pipe, gets one line of JSON per note.
   const human = process.stdout.isTTY && !args.includes('--json')
+  // A note can hold text from a page, which could move the cursor or recolour
+  // the terminal with control characters.
+  const plain = (text) => String(text || '').replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, ' ')
   const print = (summary) => {
     if (!human) return process.stdout.write(JSON.stringify(summary) + '\n')
     const place = summary.url || summary.screen
     const where = place ? ` on ${summary.platform ? `${summary.platform}, ` : ''}${place}` : ''
-    process.stdout.write(`\n● ${summary.note || '(no note)'}${where}\n  ${summary.json}${summary.image ? `\n  ${summary.image}` : ''}\n`)
+    process.stdout.write(`\n● ${plain(summary.note) || '(no note)'}${plain(where)}\n  ${summary.json}${summary.image ? `\n  ${summary.image}` : ''}\n`)
   }
   // The project's own command for each note, from .taglio/config.json's
   // onNote (lib/hook.js).
@@ -86,7 +89,7 @@ function watch() {
     return
   }
 
-  const onCancel = (line) => process.stdout.write(human ? `\n○ Cancelled: ${line.note || '(no note)'}\n` : JSON.stringify(line) + '\n')
+  const onCancel = (line) => process.stdout.write(human ? `\n○ Cancelled: ${plain(line.note) || '(no note)'}\n` : JSON.stringify(line) + '\n')
   const server = createServer({ root, port, onNote: say, onCancel })
   server.on('error', (error) => {
     if (error.code === 'EADDRINUSE') {

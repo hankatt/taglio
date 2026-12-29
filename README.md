@@ -66,7 +66,7 @@ back. Then click the next text, or drag to slice. To write a note about some tex
 Claude Code gets the exact old and new text with the element and its pictures.
 Cmd+Enter (Ctrl+Enter on Windows and Linux) keeps the change and sends everything.
 
-The page shows your text until Claude's change comes in. Removing the annotation, or cancelling it after
+The page shows your text until Claude's change comes in, or until a reload once you've sent it. Removing the annotation, or cancelling it after
 it's sent, brings back the old text. Text in a picture, a canvas, an SVG or a form field can't be typed
 on, and neither can line breaks, so slice those and write a note.
 

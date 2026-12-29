@@ -35,7 +35,7 @@
 import { domToPng } from 'modern-screenshot'
 import { arrive, glass, leave, settle, tinted } from './glass.js'
 import { count, createStyleWatch } from './styles.js'
-import { editable, rawText, readText, swallowRelease, takeBack, textNodes, typeOn, writeText } from './text.js'
+import { composing, editable, rawText, readText, swallowRelease, takeBack, textNodes, typeOn, writeText } from './text.js'
 
 const BLUE = '#0a84ff'
 // Annotations kept on the page: darker, so the white number is easy to read.
@@ -838,8 +838,9 @@ function paintButton() {
   button.setAttribute('aria-label', button.title)
 }
 
-// The notes this tab is drawing pictures for.
-const drawingNow = new Set()
+// The notes this tab is drawing pictures for, with the latest drawing of each.
+// Text edited again is drawn again under the same key.
+const drawingNow = new Map()
 let ready = Promise.resolve()
 
 // Sends what's waiting, oldest first. Only one tab does so at a time. Called
@@ -937,8 +938,8 @@ async function post(notes, extra = () => ({})) {
   const now = Date.now()
   const all = notes.map((n, i) => ({ ...n, ...extra(i) }))
   const state = connection.ok ? 'sending' : 'waiting'
-  save([...load(), ...all.map(({ key, payload, batch, number, edits }) => ({
-    key, id: null, note: payload.note, state, tab: TAB, at: now, ...(batch && { batch, number }), ...(edits && { edits })
+  save([...load(), ...all.map(({ key, payload, label, batch, number, edits }) => ({
+    key, id: null, note: label ?? payload.note, state, tab: TAB, at: now, ...(batch && { batch, number }), ...(edits && { edits })
   }))])
   render()
   await outbox.put(all.map((n) => ({ ...n, tab: TAB, since: now })))
@@ -957,11 +958,14 @@ const UNDRAWN = {
 
 // Puts the pictures in the saved note once they're drawn. `then` gets them.
 function awaitPictures(key, pictures, then = () => {}) {
-  drawingNow.add(key)
+  drawingNow.set(key, pictures)
+  const latest = () => drawingNow.get(key) === pictures
   pictures.then(async (drawn) => {
+    if (!latest()) return
     then(drawn)
     await outbox.patch(key, (n) => ({ ...n, drawn: true, payload: { ...n.payload, ...drawn } }))
   }).catch(() => {}).finally(() => {
+    if (!latest()) return
     drawingNow.delete(key)
     flush()
   })
@@ -1677,7 +1681,15 @@ let marks = []
 let layer = null
 let following = 0
 
-const contents = (m) => ({ note: m.note, ...m.facts, ...(m.pictures || UNDRAWN) })
+// What a note about typed text says, with what the user adds after it. Claude
+// follows the note, so the page's own words stay out of it, in `textChange`.
+const TYPED = 'Change this text to what I typed, in textChange.'
+const contents = (m) => ({ note: m.text ? `${TYPED} ${m.note}`.trim() : m.note, ...m.facts, ...(m.pictures || UNDRAWN) })
+
+// How an annotation is named on the page and in the tray.
+const describeText = ({ before, after }) =>
+  after ? `Change the text "${clip(before, 80)}" to "${clip(after, 80)}"` : `Remove the text "${clip(before, 80)}"`
+const nameOf = (m) => (m.text ? [describeText(m.text), m.note].filter(Boolean).join('. ') : m.note)
 
 const hold = (list) =>
   outbox.put(list.map((m) => ({
@@ -1722,8 +1734,21 @@ function takeText(m) {
 const sentTexts = new Map()
 function returnTexts(list) {
   for (const { key, state } of list) {
-    if (state === 'cancelled' || state === 'failed') sentTexts.has(key) && takeText(sentTexts.get(key))
-    else if (state !== 'done') continue
+    if (!sentTexts.has(key)) continue
+    if (state === 'cancelled' || state === 'failed') {
+      const sent = sentTexts.get(key)
+      // Changed again since, so that change now starts from what's in the code.
+      const next = marks.find((m) => m.text && m.anchor?.host === sent.anchor?.host && m.text.from === sent.text.to)
+      if (next) takeText(next)
+      takeText(sent)
+      if (next) {
+        next.text = { ...next.text, from: sent.text.from, before: sent.text.before }
+        next.facts.textChange = { before: next.text.before, after: next.text.after }
+        putText(next)
+        hold([next])
+        drawMarks()
+      }
+    } else if (state !== 'done') continue
     sentTexts.delete(key)
   }
 }
@@ -1823,7 +1848,7 @@ function sendMarks() {
   const of = batch.length
   post(
     batch.map((m, i) => ({
-      key: m.key, drawn: Boolean(m.pictures), payload: { ...contents(m), ...(of > 1 && { annotation: { number: i + 1, of } }) }
+      key: m.key, label: nameOf(m), drawn: Boolean(m.pictures), payload: { ...contents(m), ...(of > 1 && { annotation: { number: i + 1, of } }) }
     })),
     (i) => (of > 1 ? { batch: batch[0].key, number: i + 1 } : {})
   )
@@ -1850,7 +1875,7 @@ function drawMarks() {
       m.tag.addEventListener('click', () => edit(m))
     }
     m.tag.textContent = i + 1
-    m.tag.title = m.note || '(no note)'
+    m.tag.title = nameOf(m) || '(no note)'
     m.tag.setAttribute('aria-label', `Edit annotation ${i + 1}: ${m.tag.title}`)
   })
   cancelAnimationFrame(following)
@@ -1868,7 +1893,12 @@ function placeOf(m) {
     m.anchor = host && { host, ...place }
     putText(m)
   }
-  return (m.anchor && find(m.anchor)) || { ...m.at, x: m.at.x - window.scrollX, y: m.at.y - window.scrollY }
+  const found = m.anchor && find(m.anchor)
+  // An element left without text can have no size, but its number needs a place.
+  if (found && m.text && !m.text.after && (!found.width || !found.height) && m.anchor.host.getClientRects().length) {
+    return { ...found, width: found.width || m.at.width || 24, height: found.height || m.at.height || 24 }
+  }
+  return found || { ...m.at, x: m.at.x - window.scrollX, y: m.at.y - window.scrollY }
 }
 
 const elsewhere = () => marks.filter((m) => m.path !== here()).length
@@ -1966,7 +1996,7 @@ function noteForm(rect, { text = '', placeholder, actions, enter = actions.lengt
     el.addEventListener('mouseleave', () => css(el, { background: 'rgba(255,255,255,.1)' }))
   }
   area.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+    if (event.key !== 'Enter' || event.shiftKey || composing(event)) return
     event.preventDefault()
     actions[event.metaKey || event.ctrlKey ? actions.length - 1 : enter][1](area.value.trim())
   })
@@ -1975,7 +2005,7 @@ function noteForm(rect, { text = '', placeholder, actions, enter = actions.lengt
 
 const onEscape = (then) => {
   const onKey = (event) => {
-    if (event.key !== 'Escape' || event.isComposing) return
+    if (event.key !== 'Escape' || composing(event)) return
     event.preventDefault()
     // A dialog on the page would close as well.
     event.stopPropagation()
@@ -2002,7 +2032,7 @@ function edit(m) {
   }
   const form = noteForm(placeOf(m), {
     text: m.note,
-    placeholder: 'What should change? Enter saves, Esc cancels.',
+    placeholder: m.text ? 'Anything to add about this text? Enter saves, Esc cancels.' : 'What should change? Enter saves, Esc cancels.',
     actions: [
       ['Remove', () => {
         removeMarks([m])
@@ -2058,9 +2088,6 @@ function square(label, path, color, onClick) {
   return el
 }
 
-const describeText = ({ before, after }) =>
-  after ? `Change the text "${clip(before, 80)}" to "${clip(after, 80)}"` : `Remove the text "${clip(before, 80)}"`
-
 // With the pencil on, a drag slices and a click on some text lets you type on
 // it. The pointer says which: a text cursor and an outline over text, and a
 // cross elsewhere. A click where there's no text slices that element.
@@ -2075,7 +2102,8 @@ function start() {
   // between slices, and over them during a drag and while something is typed.
   const shade = make('div', { position: 'fixed', inset: '0', zIndex: Z - 2, cursor: 'crosshair', background: 'rgba(0,0,0,.18)', touchAction: 'none' })
   const box = make('div', { position: 'fixed', zIndex: Z + 1, border: `1.5px solid ${BLUE}`, background: 'rgba(10,132,255,.08)', display: 'none', pointerEvents: 'none', borderRadius: '2px' })
-  const outline = make('div', { position: 'fixed', zIndex: Z + 1, boxShadow: `0 0 0 1.5px ${NUMBER}`, display: 'none', pointerEvents: 'none' })
+  // Dotted until the change is kept, when the annotation's solid box takes over.
+  const outline = make('div', { position: 'fixed', zIndex: Z + 1, outline: `2px dotted ${NUMBER}`, display: 'none', pointerEvents: 'none' })
   const banner = noTerminal()
   let from = null // where a press began
   let form = null
@@ -2083,6 +2111,7 @@ function start() {
   let typing = null
   let frame = 0
   let ignore = false // the click that follows a drag, or that ends the typing
+  let refocus = null // the number of what was just added
 
   const finish = () => {
     if (typing) drop()
@@ -2165,8 +2194,13 @@ function start() {
   // Ends the typing, with the old text back on the page.
   const close = () => {
     const { session, keep, discard } = typing
+    const keyboard = [keep, discard].includes(document.activeElement)
     const typed = session.end()
     typing = over = null
+    refocus = null
+    for (const part of [tray, button, layer]) if (part) part.inert = false
+    // Focus that was on a square goes on to the number, or to the pencil.
+    if (keyboard) queueMicrotask(() => (refocus?.isConnected ? refocus : button).focus({ preventScroll: true }))
     keep.remove()
     discard.remove()
     css(shade, { clipPath: '', zIndex: Z - 2, cursor: 'crosshair' })
@@ -2196,8 +2230,8 @@ function start() {
       mark.box?.remove()
       mark.box = null
     }
-    const note = mark ? mark.note.replace(describeText(mark.text), () => describeText(text)) : describeText(text)
-    addMark(el.getBoundingClientRect(), note, { el, text, old: mark })
+    addMark(el.getBoundingClientRect(), mark ? mark.note : '', { el, text, old: mark })
+    refocus = marks.find((m) => m.text === text).tag
   }
   const open = (el, x, y) => {
     const mark = marks.find((m) => m.wrote && m.anchor?.host === el)
@@ -2208,15 +2242,31 @@ function start() {
       mark,
       keep: square('Add this change', 'M1.5 6.5l3 3 6-7', NUMBER, keep),
       discard: square('Discard this change', 'M2 2l8 8M10 2l-8 8', '#48484a', drop),
-      session: seeThrough(() => typeOn(el, { x, y, onKey }))
+      session: seeThrough(() => typeOn(el, { x, y, onKey, isOurs: (node) => Boolean(node.closest?.('[data-taglio]')), onPageChange }))
     }
+    // The Tab key goes between the text and its two squares, and the tray's
+    // Send would leave out what's being typed.
+    for (const part of [tray, button, layer]) if (part) part.inert = true
+    const squares = [typing.keep, typing.discard]
+    squares.forEach((from, i) => from.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab') return
+      event.preventDefault()
+      const to = squares[i + (event.shiftKey ? -1 : 1)] || el
+      to.focus({ preventScroll: true })
+    }))
+    live.textContent = 'Type the new text. Enter adds the change, Escape discards it.'
     follow()
     arrive(typing.keep, { origin: '0 0' })
     arrive(typing.discard, { origin: '0 0' })
   }
+  const onPageChange = () => {
+    if (!typing) return
+    drop()
+    live.textContent = 'The page changed this text, so the typing ended'
+  }
   const onKey = (event) => {
-    if (event.isComposing) return false
-    if (event.key === 'Tab') typing.keep.focus({ preventScroll: true })
+    if (composing(event)) return false
+    if (event.key === 'Tab') (event.shiftKey ? typing.discard : typing.keep).focus({ preventScroll: true })
     else if (event.key !== 'Enter') return false
     else {
       swallowRelease('Enter')

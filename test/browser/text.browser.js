@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import http from 'node:http'
 import { browserTest, until, wait } from './chrome.js'
 
 const all = (p) => p.run(`(() => { const r = document.createRange(); r.selectNodeContents(document.activeElement); getSelection().removeAllRanges(); getSelection().addRange(r) })()`)
@@ -53,6 +55,7 @@ browserTest('text typed on the page becomes an annotation with the old and new t
   assert.ok(await until(() => p.notes().length === 2))
   const [first, second] = p.notes()
   assert.equal(first.textChange, true)
+  assert.equal(first.note, 'Change this text to what I typed, in textChange.', "the page's words stay out of the note")
   const saved = p.record(first)
   assert.deepEqual(saved.textChange, { before: 'I led design of a\nservice', after: 'We made it' })
   assert.match(saved.elements.map((e) => e.text).join('|'), /I led/, 'the elements have the text in the code')
@@ -107,6 +110,7 @@ browserTest('a drag over text slices, a click on it types, and the pointer says 
   await p.pencil()
   await p.mouse('mouseMoved', 120, 100)
   assert.equal(await cursor(), 'text')
+  assert.ok(await p.run(`[...document.querySelectorAll('div[data-taglio]')].some((el) => el.style.display === 'block' && el.style.outlineStyle === 'dotted')`), 'the outline is dotted until the change is kept')
   await p.mouse('mouseMoved', 700, 350)
   assert.equal(await cursor(), 'crosshair')
 
@@ -130,4 +134,98 @@ browserTest('a drag over text slices, a click on it types, and the pointer says 
   await p.key('Enter', { command: true })
   assert.ok(await until(() => p.notes().length === 2))
   assert.deepEqual(p.record(p.notes()[1]).textChange, { before: 'Two', after: 'Second' })
+})
+
+browserTest('the page gets its own nodes back, with what it changed itself', async (p) => {
+  const html = (selector) => p.run(`document.querySelector('${selector}').innerHTML`)
+  await p.run(`(() => {
+    document.querySelector('h1').innerHTML = 'I led <b>design</b> of a<br>service'
+    document.body.append('Loose text')
+    document.body.insertAdjacentHTML('beforeend', '<pre id="code" style="margin:20px 80px">a  b</pre>')
+  })()`)
+  await p.pencil()
+  await typeOver(p, 'h1', 'I led design of aservice')
+  await p.key('Enter')
+  assert.equal(await html('h1'), 'I led <b>design</b> of a<br>service', 'also after typing the same text')
+  assert.deepEqual(await p.marks(), [])
+
+  // A clock that ticks, and a component that adds something.
+  await typeOver(p, '#two', 'Second')
+  await p.run(`(() => { const two = document.querySelector('#two'); two.append(document.createElement('i')); window.added = two.lastChild })()`)
+  await wait(100)
+  assert.equal(await html('#two'), 'Two<i></i>', 'its change is kept, and the typing ends')
+  assert.equal(await p.run(`document.querySelector('#two').isContentEditable`), false)
+
+  await typeOver(p, '#code', 'a    b')
+  await p.run(`dispatchEvent(new KeyboardEvent('keydown', { key: 'x' }))`)
+  await p.key('Enter')
+  assert.equal(await text(p, '#code'), 'a    b', 'spaces count where the page shows them')
+
+  // Text left empty still has a number to press.
+  await typeOver(p, 'h1', ' ')
+  await p.run(`document.execCommand('selectAll'); document.execCommand('delete')`)
+  await p.key('Enter')
+  assert.equal((await p.marks()).length, 2)
+
+  await p.run(`document.elementFromPoint = () => document.body`)
+  await p.click(700, 600)
+  assert.equal(await p.run('document.body.isContentEditable'), false)
+})
+
+browserTest('typing keeps to the text and its squares, and a failed change under a newer one is undone', async (p) => {
+  await p.run(`(() => {
+    window.pressed = 0
+    document.body.insertAdjacentHTML('beforeend', '<button id="over" style="position:absolute;left:400px;top:70px;width:60px;height:40px">x</button>')
+    document.querySelector('#over').onclick = () => pressed++
+  })()`)
+  await p.pencil()
+  await p.clickOn('h1')
+  await p.click(430, 90)
+  assert.equal(await p.run('pressed'), 0, 'what lies over the text is not pressed')
+  assert.ok(await p.run(`document.querySelector('button[data-taglio][aria-pressed]').inert`))
+  const tab = async () => {
+    await p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+    return p.run(`document.activeElement.getAttribute('aria-label') || document.activeElement.localName`)
+  }
+  assert.deepEqual([await tab(), await tab(), await tab()], ['Add this change', 'Discard this change', 'h1'])
+  await p.key('Escape')
+
+  await typeOver(p, '#edge', 'Side')
+  await p.key('Enter', { command: true })
+  assert.ok(await until(() => p.notes().length === 1))
+  await p.pencil()
+  await typeOver(p, '#edge', 'Side two')
+  await p.key('Enter')
+  p.status(p.notes()[0].id, 'failed', 'No')
+  assert.ok(await until(async () => (await p.marks())[0].note === 'Change the text "Edge" to "Side two"'))
+  assert.equal(await text(p, '#edge'), 'Side two')
+  await p.button('Clear')
+  assert.equal(await text(p, '#edge'), 'Edge')
+})
+
+browserTest('text changed again while its picture is drawn goes with the new picture', async (p) => {
+  const slow = http.createServer((req, res) => setTimeout(() => {
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    res.setHeader('Content-Type', 'image/svg+xml')
+    res.setHeader('Cache-Control', 'no-store')
+    res.end('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>')
+  }, 1500))
+  await new Promise((resolve) => slow.listen(0, '127.0.0.1', resolve))
+  try {
+    await p.run(`document.querySelector('#buy').style.backgroundImage = 'url(http://127.0.0.1:${slow.address().port}/a.svg)'`)
+    await wait(1700)
+    await p.pencil()
+    await typeOver(p, '#buy', 'Buy one two three four five six seven')
+    await p.key('Enter')
+    await typeOver(p, '#buy', 'B')
+    await p.key('Enter', { command: true })
+    assert.ok(await until(() => p.notes().length === 1, 20))
+    const note = p.record(p.notes()[0])
+    assert.equal(note.textChange.after, 'B')
+    assert.equal(note.captureError, null)
+    assert.ok(fs.readFileSync(note.image).readUInt32BE(16) < 150, 'the picture is of the short one')
+  } finally {
+    slow.close()
+    slow.closeAllConnections()
+  }
 })

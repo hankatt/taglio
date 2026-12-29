@@ -118,6 +118,7 @@ export function description(note, { screenshot, slice, json } = {}) {
   const list = (items) => items.map((item) => `- ${item}`).join('\n')
   return [
     rest && md(rest),
+    note.textChange && `**Text**\n\nNow: ${md(note.textChange.before)}\n\nChange to: ${md(note.textChange.after) || '(nothing, remove it)'}`,
     screenshot && `![The window, with the slice outlined](${screenshot})`,
     !screenshot && slice && `![The slice](${slice})`,
     `**Where**\n\n${list(where.map(md))}`,
