@@ -243,8 +243,8 @@ dt{font-weight:600;margin-bottom:3px}dd{color:var(--dim)}
 
 /* Close */
 .get{background:radial-gradient(60% 120% at 100% 110%,rgba(195,154,78,.35),transparent 75%),var(--green)}
-.cmd{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin-top:26px;padding-block:20px;border-block:1px solid #66735f;font:400 clamp(19px,3vw,46px)/1.2 var(--mono)}
-.cmd .btn{font-family:var(--sans);letter-spacing:0;background:var(--ink);color:#1c1c19;min-width:96px}
+.cmd{display:flex;align-items:center;justify-content:space-between;gap:clamp(12px,3vw,48px);width:fit-content;max-width:100%;margin-top:26px;background:#11110f;padding:clamp(8px,1vw,14px);padding-left:clamp(14px,2vw,28px);font:400 clamp(15px,2.2vw,32px)/1.2 var(--mono)}
+.cmd code{color:inherit;font:inherit;background:none;padding:0}.cmd .btn{font-family:var(--sans);letter-spacing:0;background:var(--ink);color:#1c1c19;min-width:96px}
 .get p{margin-top:20px;color:#c9c4b8}
 footer{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:32px var(--pad) 92px;color:var(--dim);font-size:15px}
 footer span{flex:1 1 260px}footer nav{display:flex;gap:22px}
@@ -442,7 +442,7 @@ footer span{flex:1 1 260px}footer nav{display:flex;gap:22px}
 
 <section class="band get">
   <h2>Try it on the app you have open.</h2>
-  <div class="cmd"><span>npx @taglio/cli init</span><button class="btn" data-copy>Copy</button></div>
+  <div class="cmd"><code>npx @taglio/cli init</code><button class="btn" data-copy>Copy</button></div>
   <p>For web and iOS projects. <a href="#setup">See the steps</a></p>
 </section>
 </main>
