@@ -106,7 +106,8 @@ const HEARD = [
   'pointerdown', 'pointerup', 'touchstart', 'touchend'
 ]
 
-// Keeps the release of a key from the page, when the press was for the overlay.
+// Keeps the rest of a key press from the page, when it began in the overlay: its
+// repeats while it's held, and its release.
 export function swallowRelease(key) {
   const done = () => {
     window.removeEventListener('keyup', up, true)
@@ -118,9 +119,13 @@ export function swallowRelease(key) {
     done()
   }
   // macOS reports no release while Cmd is held, so the next press ends it.
-  const down = (event) => event.repeat || done()
+  const down = (event) => {
+    if (!event.repeat || event.key !== key) return done()
+    event.stopPropagation()
+    event.preventDefault()
+  }
   window.addEventListener('keyup', up, true)
-  setTimeout(() => window.addEventListener('keydown', down, true))
+  window.addEventListener('keydown', down, true)
 }
 
 // Whether a key belongs to an input method, like one for Japanese. Safari only
@@ -143,7 +148,9 @@ export function typeOn(el, { x, y, onKey, isOurs, onPageChange }) {
 
   // Typing changes the nodes just before its `input` event. Any other change is
   // the page's, and goes into what `end` puts back.
+  let ours = false
   const pageChanged = (records) => {
+    if (ours) return
     for (const { type, target, addedNodes, removedNodes, previousSibling, nextSibling } of records) {
       if (type === 'characterData') {
         const i = nodes.indexOf(target)
@@ -161,7 +168,12 @@ export function typeOn(el, { x, y, onKey, isOurs, onPageChange }) {
   }
   const observer = new MutationObserver(pageChanged)
 
-  const insert = (text) => document.execCommand('insertText', false, text.replace(/\s*[\r\n]+\s*/g, ' '))
+  const insert = (text) => {
+    ours = true
+    document.execCommand('insertText', false, text.replace(/\s*[\r\n]+\s*/g, ' '))
+    observer.takeRecords()
+    ours = false
+  }
   const hear = (event) => {
     if (!(event.target instanceof Node)) return
     if (!el.contains(event.target)) {
@@ -172,7 +184,15 @@ export function typeOn(el, { x, y, onKey, isOurs, onPageChange }) {
       }
       return
     }
-    if (event.type === 'input') observer.takeRecords()
+    // From before a key's change until after it, since the observer can run in
+    // between, when the page listens for `input` as well.
+    if (event.type === 'beforeinput') {
+      ours = true
+      setTimeout(() => (ours = false))
+    } else if (event.type === 'input') {
+      observer.takeRecords()
+      ours = false
+    }
     event.stopPropagation()
     if (event.type === 'keydown') {
       if (onKey(event)) event.preventDefault()

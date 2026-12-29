@@ -1734,9 +1734,10 @@ function takeText(m) {
 const sentTexts = new Map()
 function returnTexts(list) {
   for (const { key, state } of list) {
-    if (!sentTexts.has(key)) continue
-    if (state === 'cancelled' || state === 'failed') {
-      const sent = sentTexts.get(key)
+    const sent = sentTexts.get(key)
+    if (!sent || !['cancelled', 'failed', 'done'].includes(state)) continue
+    sentTexts.delete(key)
+    if (state !== 'done') {
       // Changed again since, so that change now starts from what's in the code.
       const next = marks.find((m) => m.text && m.anchor?.host === sent.anchor?.host && m.text.from === sent.text.to)
       if (next) takeText(next)
@@ -1744,12 +1745,19 @@ function returnTexts(list) {
       if (next) {
         next.text = { ...next.text, from: sent.text.from, before: sent.text.before }
         next.facts.textChange = { before: next.text.before, after: next.text.after }
+        const slice = find(next.anchor)
+        if (slice) next.facts.elements = seeThrough(() => nodesIn(slice).slice(0, 16).map(details))
+        // Changed back to what's in the code, so nothing is left to change.
+        if (next.text.before === next.text.after) {
+          outbox.remove(next.key)
+          dropMarks([next])
+          continue
+        }
         putText(next)
         hold([next])
         drawMarks()
       }
-    } else if (state !== 'done') continue
-    sentTexts.delete(key)
+    }
   }
 }
 
@@ -2005,7 +2013,7 @@ function noteForm(rect, { text = '', placeholder, actions, enter = actions.lengt
 
 const onEscape = (then) => {
   const onKey = (event) => {
-    if (event.key !== 'Escape' || composing(event)) return
+    if (event.key !== 'Escape' || event.repeat || composing(event)) return
     event.preventDefault()
     // A dialog on the page would close as well.
     event.stopPropagation()
@@ -2193,14 +2201,14 @@ function start() {
 
   // Ends the typing, with the old text back on the page.
   const close = () => {
-    const { session, keep, discard } = typing
-    const keyboard = [keep, discard].includes(document.activeElement)
+    const { el, session, keep, discard } = typing
+    const focused = [keep, discard].includes(document.activeElement) || el.contains(document.activeElement)
     const typed = session.end()
     typing = over = null
     refocus = null
     for (const part of [tray, button, layer]) if (part) part.inert = false
-    // Focus that was on a square goes on to the number, or to the pencil.
-    if (keyboard) queueMicrotask(() => (refocus?.isConnected ? refocus : button).focus({ preventScroll: true }))
+    // The keyboard's focus goes on to the number, or to the pencil.
+    if (focused) queueMicrotask(() => (refocus?.isConnected ? refocus : button).focus({ preventScroll: true }))
     keep.remove()
     discard.remove()
     css(shade, { clipPath: '', zIndex: Z - 2, cursor: 'crosshair' })
@@ -2298,8 +2306,17 @@ function start() {
     shade.setPointerCapture(event.pointerId)
     from = { x: event.clientX, y: event.clientY }
   })
+  const letGo = () => {
+    if (!from) return
+    from = null
+    ignore = true
+    shade.style.zIndex = Z - 2
+    box.style.display = 'none'
+  }
   shade.addEventListener('pointermove', (event) => {
     if (form || typing || !event.isPrimary) return
+    // Released where the browser couldn't tell, like in another app.
+    if (from && event.pointerType === 'mouse' && !event.buttons) letGo()
     if (!from) return event.pointerType === 'touch' ? undefined : hover(editable(elementAt(event)))
     const width = Math.abs(event.clientX - from.x)
     const height = Math.abs(event.clientY - from.y)
@@ -2312,12 +2329,7 @@ function start() {
     css(box, { display: 'block', left: `${Math.min(from.x, event.clientX)}px`, top: `${Math.min(from.y, event.clientY)}px`, width: `${width}px`, height: `${height}px` })
   })
   // The system took the finger over, for a gesture of its own.
-  shade.addEventListener('pointercancel', () => {
-    if (!from) return
-    from = null
-    shade.style.zIndex = Z - 2
-    box.style.display = 'none'
-  })
+  shade.addEventListener('pointercancel', letGo)
   shade.addEventListener('pointerup', (event) => {
     if (!from || !event.isPrimary) return
     const { x, y, drag } = from
