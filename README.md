@@ -2,6 +2,8 @@
 
 Point at your running app instead of describing it.
 
+**[See it work and try it on the taglio website](https://hankatt.github.io/taglio/)**
+
 Slice the part of the screen you mean, write a note, and taglio sends it to your terminal with a
 picture of the slice and the elements under it. In Claude Code, the `/taglio` command picks each
 note up and makes the change, and your app shows the note go from Sent to Processing to Done.
